@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useBackCloses } from '@/lib/useBackCloses'
-import { BedDouble, Camera, Check, Crosshair, Home, Hospital, MapPin, Search, Star, X } from 'lucide-react'
+import { BedDouble, Camera, Check, Crosshair, Home, Hospital, MapPin, Search, Star, Sunset, X } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useMyPlaces } from '@/pages/MyPlaces'
 import 'leaflet/dist/leaflet.css'
@@ -16,7 +16,7 @@ import { clock, usePhotoUrls, type VisitPhoto } from '@/lib/visits'
   should be there to select in map"): searched by name, or a pin dropped and dragged, or where the
   phone is. It works the next day too: nothing here depends on where the phone is now unless asked.
 */
-export default function PlacePicker({ title, start, near, other, quick, photos, used, usedBy, suggest, onPick, onClose, askName = false, plain = false, yes, camera, also, startGps = false }: {
+export default function PlacePicker({ title, start, near, other, quick, photos, ended, used, usedBy, suggest, onPick, onClose, askName = false, plain = false, yes, camera, also, startGps = false }: {
   title: string
   start?: Place | null
   /** Where the map opens when nothing is picked yet: a ride's start, for its end. */
@@ -26,6 +26,8 @@ export default function PlacePicker({ title, start, near, other, quick, photos, 
   quick: Array<Place & { label?: string; home?: boolean; hospital?: boolean; stay?: boolean }>
   /** The day's visit photos, earliest first: one pressed is the place (the user, 30 Oct). */
   photos?: VisitPhoto[]
+  /** Where End my day was pressed, a card after the photos (the user, 29 Nov: "where is end my day photo?"). */
+  ended?: { place: Place; at: string } | null
   /** The photos already on one of the day's rides: a green edge and a tick (the user, 30 Oct: "already selected image show a green border"). */
   used?: string[]
   /** Which ride each used photo is on, by photo id (the user, 20 Nov: the photo's order and its ride). */
@@ -244,7 +246,7 @@ export default function PlacePicker({ title, start, near, other, quick, photos, 
           <div className="flex justify-end"><button type="button" className="btn-secondary" onClick={onClose}>Cancel</button></div>
         ) : <>
         {/* The day's visit photos first, earliest first: the photo is the place. */}
-        {(photos ?? []).length > 0 && (
+        {((photos ?? []).length > 0 || ended) && (
           <div className="shrink-0">
             {suggest && (
               <button type="button" onClick={() => void pickPhoto(suggest)} disabled={!!fromPhoto}
@@ -279,6 +281,14 @@ export default function PlacePicker({ title, start, near, other, quick, photos, 
                   <span className="block px-1.5 pb-1 text-[11px] text-ink-500">{clock(ph.shot_at)}</span>
                 </button>
               ))}
+              {ended && (
+                <button type="button" onClick={() => onPick(ended.place)} disabled={!!fromPhoto}
+                  className="w-24 shrink-0 overflow-hidden rounded-xl border border-orange-300 text-left transition-colors hover:border-orange-500">
+                  <span className="grid h-14 w-full place-items-center bg-orange-50"><Sunset className="h-6 w-6 text-orange-500" /></span>
+                  <span className="block truncate px-1.5 pt-1 text-xs font-medium text-ink-900">{ended.place.name.split(',')[0]}</span>
+                  <span className="block px-1.5 pb-1 text-[11px] text-ink-500">End · {clock(ended.at)}</span>
+                </button>
+              )}
             </div>
           </div>
         )}

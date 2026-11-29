@@ -858,7 +858,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
                 const locked = i === 0 && !!startPlace
                 const endLocked = r.id === endRideId
                 const placeBtn = (end: 'from' | 'to', name: string | null) => (
-                  <button type="button" id={`${end}-${r.id}`} disabled={(end === 'from' && locked) || (end === 'to' && endLocked)} onClick={() => setPicking({ ride: r.id, end })}
+                  <button type="button" id={`${end}-${r.id}`} disabled={end === 'from' && locked} onClick={() => setPicking({ ride: r.id, end })}
                     className={`btn-lift flex h-11 w-full min-w-0 items-center gap-2 rounded-lg border border-ink-200 px-3 text-left text-sm ${name ? 'text-ink-900' : 'text-ink-500'} ${end === 'to' && nudged(r.id, 'to') ? 'ring-2 ring-cyrixRed-500' : ''}`}>
                     <span className="grid w-4 shrink-0 place-items-center">{end === 'from' ? <span className="h-2.5 w-2.5 rounded-full bg-teal-500" /> : <MapPin className="h-4 w-4 text-cyrixRed-600" />}</span>
                     <span className="w-9 shrink-0 text-[11px] font-semibold uppercase tracking-wide text-ink-400">{end === 'from' ? 'From' : 'To'}</span>
@@ -1043,7 +1043,8 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
                       return (
                         <div className="mt-2 space-y-1.5 rounded-lg bg-amber-50 px-2.5 py-2 ring-1 ring-amber-200">
                           <p className="flex items-center gap-1.5 text-xs font-semibold text-amber-900"><CameraOff className="h-3.5 w-3.5" /> No visit photo
-                            {(d.day === today || lateHere) && (notStarted && !lateHere
+                            {/* After End my day the camera refuses, so it is not offered (the user, 29 Nov: Jijesh's 9:08 pm photo). */}
+                            {(d.day === today || lateHere) && !dayEnd && (notStarted && !lateHere
                               ? <button type="button" className="btn-secondary ml-auto !px-2.5 !py-1 text-xs" onClick={() => setStarting(true)}><Sunrise className="h-3.5 w-3.5" /> Start my day</button>
                               : <button type="button" className="btn-secondary ml-auto !px-2.5 !py-1 text-xs" onClick={() => setCameraFor(r.id)}><Camera className="h-3.5 w-3.5" /> Take photo</button>)}
                           </p>
@@ -1318,6 +1319,8 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
             ? (ride.from_lat != null ? { name: ride.from_name ?? '', lat: ride.from_lat, lng: ride.from_lng! } : null)
             : (ride.to_lat != null ? { name: ride.to_name ?? '', lat: ride.to_lat, lng: ride.to_lng! } : null)}
           quick={quick}
+          // Where the day ended, a card after the visit photos, so any ride can go straight there (the user, 29 Nov: Home → friend's room, no MAJ).
+          ended={picking.end === 'to' && endPlace && dayEnd ? { place: endPlace, at: dayEnd.at } : null}
           photos={dayPhotos}
           used={setup && d.day ? d.rides.map(r => (shots.get(r.id) ?? photoNear(r, d.day, data.visit_photos, setup.near_m))?.photo.id).filter((x): x is string => !!x) : []}
           suggest={picking.end === 'to' ? nextPhoto(d.rides.findIndex(x => x.id === picking.ride)) : null}
