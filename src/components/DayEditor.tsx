@@ -405,7 +405,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
       if (r.from_name && r.from_lat != null && !seen.has(r.from_name)) seen.set(r.from_name, { name: r.from_name, lat: r.from_lat, lng: r.from_lng! })
       if (r.to_name && r.to_lat != null && !seen.has(r.to_name)) seen.set(r.to_name, { name: r.to_name, lat: r.to_lat, lng: r.to_lng! })
     }
-    return [...seen.values()].slice(0, 10).map(p => ({ ...p, label: p.label ?? p.name.split(',')[0] }))
+    return [...seen.values()].map(p => ({ ...p, label: p.label ?? p.name.split(',')[0] }))
   }, [home, work, stayAt, data.days, d])
 
   /*
@@ -776,6 +776,22 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
   }
 
   const ride = picking ? d.rides.find(r => r.id === picking.ride) : null
+  /*
+    The chips near the ride only (the user, 29 Nov: Jijesh in Kalaburagi offered Thalassery, Raipur, Raigarh — "showing
+    all place is boring"): within 30 km of the ride's other end, the room stay first, then nearest first, six at most;
+    Home always, last when far. Nothing to measure from: as before.
+  */
+  const nearQuick = (() => {
+    if (!ride || !picking) return quick
+    const pt = picking.end === 'to' ? (ride.from_lat != null ? { lat: ride.from_lat, lng: ride.from_lng! } : null) : (ride.to_lat != null ? { lat: ride.to_lat, lng: ride.to_lng! } : null)
+    const at = pt ?? (startPlace ? { lat: startPlace.lat, lng: startPlace.lng } : null)
+    if (!at) return quick
+    const far = (q: Place) => distanceKm(at, q) > 30
+    const homeChip = quick.find(q => q.home)
+    const rest = quick.filter(q => !q.home && !far(q))
+      .sort((a, b) => Number(!!b.stay) - Number(!!a.stay) || distanceKm(at, a) - distanceKm(at, b)).slice(0, 6)
+    return homeChip ? (far(homeChip) ? [...rest, homeChip] : [homeChip, ...rest]) : rest
+  })()
   return (
     <div className="mx-auto max-w-4xl space-y-4 pb-24">
       <div>
@@ -1083,7 +1099,8 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
                   </div>
                 )
               })}
-              <button type="button" id="ride-add" className="ride-add btn-lift flex h-12 w-full items-center justify-center gap-2.5 rounded-xl border border-teal-300 bg-teal-50 text-sm font-semibold text-teal-800 hover:bg-teal-100" onClick={() => {
+              {/* Hidden while the last ride ends at End my day: its To opens for a stop in between (the user, 29 Nov). */}
+              {!endRideId && <button type="button" id="ride-add" className="ride-add btn-lift flex h-12 w-full items-center justify-center gap-2.5 rounded-xl border border-teal-300 bg-teal-50 text-sm font-semibold text-teal-800 hover:bg-teal-100" onClick={() => {
                 const last = d.rides[d.rides.length - 1]
                 const miss = !last ? null : last.to_lat == null ? 'to' : !last.purpose ? 'purpose' : null
                 if (last && miss) {
@@ -1121,7 +1138,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
                   return
                 }
                 set({ rides: [...d.rides, blankRide(from, carry())] })
-              }}><span className="grid h-6 w-6 place-items-center rounded-full bg-teal-600 text-white"><Plus className="h-4 w-4" /></span> {d.rides.length ? 'Add another ride' : 'Add a ride'}</button>
+              }}><span className="grid h-6 w-6 place-items-center rounded-full bg-teal-600 text-white"><Plus className="h-4 w-4" /></span> {d.rides.length ? 'Add another ride' : 'Add a ride'}</button>}
 
             </div>
           </section>
@@ -1318,7 +1335,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
           other={picking.end === 'to'
             ? (ride.from_lat != null ? { name: ride.from_name ?? '', lat: ride.from_lat, lng: ride.from_lng! } : null)
             : (ride.to_lat != null ? { name: ride.to_name ?? '', lat: ride.to_lat, lng: ride.to_lng! } : null)}
-          quick={quick}
+          quick={nearQuick}
           // Where the day ended, a card after the visit photos, so any ride can go straight there (the user, 29 Nov: Home → friend's room, no MAJ).
           ended={picking.end === 'to' && endPlace && dayEnd ? { place: endPlace, at: dayEnd.at } : null}
           photos={dayPhotos}
