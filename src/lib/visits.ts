@@ -44,8 +44,21 @@ const firstPart = (s: string | null | undefined) => (s ?? '').split(',')[0].trim
 */
 /** The day's last ride that goes somewhere: an empty ride added after it does not make it a ride in the middle of the day (the user, 4 Nov). */
 export const lastGoing = (rides: Array<{ id: string; to_lat: number | null }>) => [...rides].reverse().find(x => x.to_lat != null)?.id
-export const needsPhoto = (r: { purpose?: string | null; to_name: string | null; to_lat: number | null }, s?: VisitSetup | null, day?: string | null, last = false) =>
+type DayEnd = { day?: string; at: string; lat: number; lng: number }
+/** The day's End my day point; none when it was pressed the next morning (te_0150). */
+export function endOf(ends: DayEnd[] | null | undefined, day: string | null | undefined) {
+  const e = day ? ends?.find(x => x.day === day) : null
+  if (!e) return null
+  const ist = new Date(new Date(e.at).getTime() + 330 * 60_000).toISOString()
+  return ist.slice(0, 10) > day! && Number(ist.slice(11, 13)) >= 5 ? null : e
+}
+/*
+  The day's last ride ending where End my day was pressed needs no photo, wherever that is (the user, 29 Nov: a ride
+  to Kandakoor Mall ended with End my day asked for a visit photo). te_0177 does the same on Send.
+*/
+export const needsPhoto = (r: { purpose?: string | null; to_name: string | null; to_lat: number | null; to_lng?: number | null }, s?: VisitSetup | null, day?: string | null, last = false, end?: DayEnd | null) =>
   !!s?.on && !!r.purpose && s.needs.includes(r.purpose) && r.to_lat != null
+    && !(last && end && r.to_lng != null && lineKm({ lat: r.to_lat, lng: r.to_lng }, end) * 1000 <= 100)
     && (firstPart(r.to_name).toLowerCase() !== 'home' || (!last && !!s.home_from && !!day && day >= s.home_from))
 
 /** The photo taken that day nearest where the ride went, within reach: which photos the place picker marks as used. */
@@ -67,13 +80,13 @@ export function photoNear(r: { to_lat: number | null; to_lng: number | null }, d
   gone to twice needs two photos. te_rides_without_photo does the same on Send; change both.
 */
 type PhotoRide = { id: string; purpose?: string | null; to_name: string | null; to_lat: number | null; to_lng: number | null }
-export function matchPhotos(rides: PhotoRide[], day: string, photos: VisitPhoto[] | undefined, s: VisitSetup | null | undefined) {
+export function matchPhotos(rides: PhotoRide[], day: string, photos: VisitPhoto[] | undefined, s: VisitSetup | null | undefined, end?: DayEnd | null) {
   const out = new Map<string, { photo: VisitPhoto; m: number }>()
   const taken = new Set<string>()
   let after = -Infinity
   const lastId = lastGoing(rides)
   for (const r of rides) {
-    if (!needsPhoto(r, s, day, r.id === lastId) || r.to_lat == null || r.to_lng == null) continue
+    if (!needsPhoto(r, s, day, r.id === lastId, end) || r.to_lat == null || r.to_lng == null) continue
     const at = { lat: r.to_lat, lng: r.to_lng }
     const free = (photos ?? []).filter(p => p.day === day && !taken.has(p.id)).map(p => ({ photo: p, m: lineKm(p, at) * 1000 }))
     const nearest = Math.min(...free.map(x => x.m))

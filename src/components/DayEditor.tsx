@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import VisitCamera from '@/components/VisitCamera'
 import VisitThumb from '@/components/VisitThumb'
-import { clock, lastGoing, lateBy, matchPhotos, metres, needsPhoto, photoNear, photoOrder } from '@/lib/visits'
+import { clock, lastGoing, lateBy, matchPhotos, metres, needsPhoto, photoNear, photoOrder, endOf } from '@/lib/visits'
 import { homeLimit, endedNextMorning, shortDay, startName, stayMinutes, stayText, useMyDay } from '@/lib/dayStart'
 import { photosPreview, previewPhotos } from '@/lib/previewPhotos'
 import { StartConfirm } from '@/components/StartDay'
@@ -195,7 +195,8 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
   const setup = data.photo_setup
   const skipsUsed = (data.photo_skips_other ?? 0) + data.days.filter(x => x.id !== d.id).reduce((t, x) => t + x.rides.filter(r => r.photo_skip != null).length + (x.start_skip ? 1 : 0), 0) + d.rides.filter(r => r.photo_skip != null).length + (d.start_skip != null ? 1 : 0)
   // Each ride its own photo (te_0092): a hospital gone to twice needs two.
-  const shots = d.day ? matchPhotos(d.rides, d.day, data.visit_photos, setup) : new Map<string, never>()
+  const photoEnd = endOf(data.day_ends, d.day)
+  const shots = d.day ? matchPhotos(d.rides, d.day, data.visit_photos, setup, photoEnd) : new Map<string, never>()
   /*
     The next visit photo for a ride's To (the user, 20 Nov): the first photo of the day not on a ride yet, taken after
     the photo of the ride before it. Offered on the card under an empty To and at the top of the picker.
@@ -214,7 +215,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
     const name = known ?? ((ph.place ?? '').split(',')[0].trim() || 'Visit photo')
     try { await placed(rideId, 'to', { name, lat: ph.lat, lng: ph.lng } as Place, !known) } finally { setUsingPhoto(null) }
   }
-  const photoNeeded = (r: Ride) => needsPhoto(r, setup, d.day, r.id === lastGoing(d.rides)) && !!d.day && !shots.has(r.id)
+  const photoNeeded = (r: Ride) => needsPhoto(r, setup, d.day, r.id === lastGoing(d.rides), photoEnd) && !!d.day && !shots.has(r.id)
   // The claim day's visit photos only, earliest first: a From or To chosen from one (the user, 30 Oct).
   const dayPhotos = useMemo(() => photosPreview && d.day ? previewPhotos(d.day) : (data.visit_photos ?? []).filter(p => p.day === d.day && p.path).sort((a, b) => Date.parse(a.shot_at) - Date.parse(b.shot_at)), [data.visit_photos, d.day])
   // Rides claimed in another order than their photos were taken: said on the ride, and Save waits (the user, 30 Oct).
@@ -1024,7 +1025,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
                       The visit photo of a ride whose purpose needs one (te_0082): found by itself when taken that day
                       near where the ride went; else Take photo (today only) or Photo not possible, with how many are left.
                     */}
-                    {needsPhoto(r, setup, d.day, r.id === lastGoing(d.rides)) && d.day && (() => {
+                    {needsPhoto(r, setup, d.day, r.id === lastGoing(d.rides), photoEnd) && d.day && (() => {
                       const hit = shots.get(r.id), to = (r.to_name ?? '').split(',')[0]
                       if (hit) {
                         const late = lateBy(hit.photo)
@@ -1324,7 +1325,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
             // A photo is the ride it was matched to; a place-only match never takes a photo another ride has (the user, 20 Nov: photo 1 shown as Ride 3).
             const by: Record<string, number> = {}
             d.rides.forEach((r, i) => { const h = shots.get(r.id); if (h) by[h.photo.id] = i + 1 })
-            d.rides.forEach((r, i) => { if (shots.has(r.id) || needsPhoto(r, setup, d.day, r.id === lastGoing(d.rides))) return; const id = photoNear(r, d.day!, data.visit_photos, setup.near_m)?.photo.id; if (id && !(id in by)) by[id] = i + 1 })
+            d.rides.forEach((r, i) => { if (shots.has(r.id) || needsPhoto(r, setup, d.day, r.id === lastGoing(d.rides), photoEnd)) return; const id = photoNear(r, d.day!, data.visit_photos, setup.near_m)?.photo.id; if (id && !(id in by)) by[id] = i + 1 })
             return by
           })() : {}}
           onPick={(p, _name, named) => { setUndoEnd(null); void placed(picking.ride, picking.end, p, named) }}

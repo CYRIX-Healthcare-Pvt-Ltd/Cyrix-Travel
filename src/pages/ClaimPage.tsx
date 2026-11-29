@@ -9,7 +9,7 @@ import BillView from '@/components/BillView'
 import { depOn, letterUrl } from '@/lib/deputation'
 import RouteStrip from '@/components/RouteStrip'
 import VisitThumb from '@/components/VisitThumb'
-import { lastGoing, clock, clockOf, lateBy, nightOf, matchPhotos, metres, needsPhoto, photoRush, type VisitPhoto } from '@/lib/visits'
+import { lastGoing, clock, clockOf, lateBy, nightOf, matchPhotos, metres, needsPhoto, photoRush, type VisitPhoto, endOf } from '@/lib/visits'
 import { homeLimit, endedNextMorning, startName, stayMinutes, stayText, shortDay } from '@/lib/dayStart'
 import RouteMap from '@/components/RouteMap'
 import { routeShotsOn, shotBand, shotFits, roadsFor } from '@/lib/routeShots'
@@ -499,7 +499,7 @@ function DayCard({ d, data, tripDay, tol, over, onEdit, onMap, onMapDays, onDele
   const dep = depOn(data.deputations, d.day)
   const [letter, setLetter] = useState<{ url: string; name: string } | null>(null)
   const hasMap = d.rides.some(r => r.from_lat != null && r.to_lat != null)
-  const shots = matchPhotos(d.rides, d.day, data.visit_photos, data.photo_setup)
+  const shots = matchPhotos(d.rides, d.day, data.visit_photos, data.photo_setup, endOf(data.day_ends, d.day))
   // Each photo's place in the day's order taken, as the engineer sees it in the picker (the user, 20 Nov).
   const photoNo = new Map((data.visit_photos ?? []).filter(v => v.day === d.day).sort((a, b) => a.shot_at.localeCompare(b.shot_at)).map((v, i) => [v.id, i + 1]))
   // The Travel Desk does not see where the day started and ended, nor time at a place: the manager's (the user, 10 Nov).
@@ -661,7 +661,7 @@ function DayCard({ d, data, tripDay, tol, over, onEdit, onMap, onMapDays, onDele
                   `col-start-3 row-start-3 ${hasMap ? 'sm:col-start-6' : 'sm:col-start-5'} sm:row-start-auto`)}
                 {(r.purpose || r.project) && <span className="col-span-full pl-1 text-xs text-ink-500">{[r.purpose, r.project].filter(Boolean).join(' · ')}</span>}
                 {/* The visit photo, found by itself (te_0082), or why there is none. */}
-                {needsPhoto(r, data.photo_setup, d.day, r.id === lastGoing(d.rides)) && (() => {
+                {needsPhoto(r, data.photo_setup, d.day, r.id === lastGoing(d.rides), endOf(data.day_ends, d.day)) && (() => {
                   const hit = shots.get(r.id)
                   if (hit) return (
                     <span className="col-span-full flex items-center gap-2 pl-1 text-xs text-emerald-800">
@@ -908,7 +908,7 @@ export function claimObservations(data: ClaimData): Obs[] {
   for (const d of data.days) {
     const day = dn(d.day)
     if (d.start_skip) items.push({ kind: 'startskip', day, to: d.id, detail: `From ${short(d.rides[0]?.from_name ?? null)} · “${d.start_skip}”` })
-    const shots = matchPhotos(d.rides, d.day, data.visit_photos, setup)
+    const shots = matchPhotos(d.rides, d.day, data.visit_photos, setup, endOf(data.day_ends, d.day))
     /*
       An auto or taxi on a day the person rode their own bike (the user, 5 Nov: "he went 52 km in bike, then just for
       1.4 km he went by auto, why?"): all of the day's together, against the same km by bike. A bill does not answer it.
@@ -932,7 +932,7 @@ export function claimObservations(data: ClaimData): Obs[] {
     for (const r of d.rides) {
       const m = MODES[r.mode], k = m.perKm ? kmOver(r, tol) : null
       const leg = `${m.label} · ${short(r.from_name)} → ${short(r.to_name)}`
-      if (needsPhoto(r, setup, d.day, r.id === lastGoing(d.rides))) {
+      if (needsPhoto(r, setup, d.day, r.id === lastGoing(d.rides), endOf(data.day_ends, d.day))) {
         const hit = shots.get(r.id), late = hit && lateBy(hit.photo)
         if (!hit && r.photo_skip) items.push({ kind: 'nophoto', day, to: r.id, detail: `${leg} · “${r.photo_skip}”${skipped > setup!.skips ? ` · ${skipped} this month, over the ${setup!.skips}` : ''}` })
         // Saved today without one yet: Send asks for the photo or Photo not possible (te_submit).
