@@ -45,12 +45,9 @@ const firstPart = (s: string | null | undefined) => (s ?? '').split(',')[0].trim
 /** The day's last ride that goes somewhere: an empty ride added after it does not make it a ride in the middle of the day (the user, 4 Nov). */
 export const lastGoing = (rides: Array<{ id: string; to_lat: number | null }>) => [...rides].reverse().find(x => x.to_lat != null)?.id
 type DayEnd = { day?: string; at: string; lat: number; lng: number }
-/** The day's End my day point; none when it was pressed the next morning (te_0150). */
+/** The day's End my day point, the next morning's too: its location is the proof (the user, 29 Nov; te_0178). */
 export function endOf(ends: DayEnd[] | null | undefined, day: string | null | undefined) {
-  const e = day ? ends?.find(x => x.day === day) : null
-  if (!e) return null
-  const ist = new Date(new Date(e.at).getTime() + 330 * 60_000).toISOString()
-  return ist.slice(0, 10) > day! && Number(ist.slice(11, 13)) >= 5 ? null : e
+  return (day ? ends?.find(x => x.day === day) : null) ?? null
 }
 /*
   The day's last ride ending where End my day was pressed needs no photo, wherever that is (the user, 29 Nov: a ride
