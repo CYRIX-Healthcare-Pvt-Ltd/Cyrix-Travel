@@ -103,16 +103,17 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
     click it should say enter purpose and that field should be highlighted"): its To, then its purpose, named under the
     button and the box itself ringed, shaken and brought into view.
   */
-  const [nudge, setNudge] = useState<{ ride: string; what: 'to' | 'purpose' } | null>(null)
+  // 'photo': the why-no-photo box before the next ride (the user, 29 Nov).
+  const [nudge, setNudge] = useState<{ ride: string; what: 'to' | 'purpose' | 'photo' } | null>(null)
   const [tried, setTried] = useState(false)
-  const nudged = (id: string, what: 'to' | 'purpose') => {
+  const nudged = (id: string, what: 'to' | 'purpose' | 'photo') => {
     const r = nudge?.ride === id && nudge.what === what ? d.rides.find(x => x.id === id) : undefined
-    return !!r && (what === 'to' ? r.to_lat == null : !r.purpose)
+    return !!r && (what === 'to' ? r.to_lat == null : what === 'purpose' ? !r.purpose : photoNeeded(r) && !r.photo_skip?.trim())
   }
-  const nudgeLine = (id: string, what: 'to' | 'purpose', n: number, pad = '') => nudged(id, what) && (
+  const nudgeLine = (id: string, what: 'to' | 'purpose' | 'photo', n: number, pad = '') => nudged(id, what) && (
     <p className={`mt-1.5 flex items-center gap-1.5 text-xs font-semibold text-cyrixRed-700 ${pad}`}>
       <span className="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-cyrixRed-600 text-[10px] font-bold text-white">!</span>
-      {what === 'to' ? `Choose where ride ${n} went` : `Choose the purpose of ride ${n}`}
+      {what === 'to' ? `Choose where ride ${n} went` : what === 'purpose' ? `Choose the purpose of ride ${n}` : `Write why ride ${n} has no visit photo`}
     </p>
   )
   // One ride on the map, from its own card (the user, 21 Oct: "option to view in map in each mode").
@@ -1064,7 +1065,8 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
                               ? <button type="button" className="btn-secondary ml-auto !px-2.5 !py-1 text-xs" onClick={() => setStarting(true)}><Sunrise className="h-3.5 w-3.5" /> Start my day</button>
                               : <button type="button" className="btn-secondary ml-auto !px-2.5 !py-1 text-xs" onClick={() => setCameraFor(r.id)}><Camera className="h-3.5 w-3.5" /> Take photo</button>)}
                           </p>
-                          {open && <input className={`input h-10 w-full text-sm ${!why.trim() ? '!border-amber-400' : ''}`} aria-label="Why there is no visit photo" placeholder="Why no photo (required)" value={why} onChange={e => setRide(r.id, { photo_skip: e.target.value === '' ? null : e.target.value })} />}
+                          {open && <input id={`photo-${r.id}`} className={`input h-10 w-full text-sm ${nudged(r.id, 'photo') ? '!border-cyrixRed-500 ring-2 ring-cyrixRed-500' : !why.trim() ? '!border-amber-400' : ''}`} aria-label="Why there is no visit photo" placeholder="Why no photo (required)" value={why} onChange={e => setRide(r.id, { photo_skip: e.target.value === '' ? null : e.target.value })} />}
+                          {nudgeLine(r.id, 'photo', i + 1, '!mt-0')}
                           <p className="text-[11px] font-medium text-amber-800">{left >= 0 ? (left > 0 || r.photo_skip != null ? `${left} of ${lim} left in ${month}` : `${lim} of ${lim} used in ${month}${blocked ? '' : ` · ${boss} decides`}`) : `Over the ${lim} a month · ${boss} decides`}</p>
                         </div>
                       )
@@ -1102,7 +1104,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
               {/* Hidden while the last ride ends at End my day: its To opens for a stop in between (the user, 29 Nov). */}
               {!endRideId && <button type="button" id="ride-add" className="ride-add btn-lift flex h-12 w-full items-center justify-center gap-2.5 rounded-xl border border-teal-300 bg-teal-50 text-sm font-semibold text-teal-800 hover:bg-teal-100" onClick={() => {
                 const last = d.rides[d.rides.length - 1]
-                const miss = !last ? null : last.to_lat == null ? 'to' : !last.purpose ? 'purpose' : null
+                const miss = !last ? null : last.to_lat == null ? 'to' : !last.purpose ? 'purpose' : photoNeeded(last) && !last.photo_skip?.trim() ? 'photo' : null
                 if (last && miss) {
                   setNudge({ ride: last.id, what: miss })
                   const el = document.getElementById(`${miss}-${last.id}`)
