@@ -1188,10 +1188,11 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
                     <div key={x.id} id={'exp-' + x.id} className="relative rounded-xl border border-ink-200 px-3 pb-2.5 pt-3.5">
                       {/* Delete on the card's edge and the bill where delete was, as on a ride (the user, 21 Nov). */}
                       <button type="button" className="absolute -top-3.5 right-3 grid h-7 w-7 place-items-center rounded-full border border-ink-200 bg-surface text-ink-400 transition-colors duration-150 hover:border-cyrixRed-200 hover:bg-cyrixRed-50 hover:text-cyrixRed-700 active:scale-95" aria-label="Remove expense" onClick={() => set({ expenses: d.expenses.filter(y => y.id !== x.id) })}><Trash2 className="h-3.5 w-3.5" /></button>
-                      <div className="grid grid-cols-[1fr_7.5rem_auto] items-center gap-2 sm:grid-cols-[11rem_8rem_auto_1fr]">
-                        <PickList label="Expense type" title="Expense type" placeholder="Expense type…" value={x.category}
+                      {/* On a phone the type has its own row: beside the amount and a read bill it was squeezed to a sliver (the user, 30 Nov). */}
+                      <div className="grid grid-cols-[7.5rem_minmax(0,1fr)] items-center gap-2 sm:grid-cols-[11rem_8rem_auto_1fr]">
+                        <div className="col-span-2 min-w-0 sm:col-span-1"><PickList label="Expense type" title="Expense type" placeholder="Expense type…" value={x.category}
                           options={expenseKinds().filter(k => k.active || k.label === x.category).map(k => ({ value: k.label, label: k.label, icon: expenseIcon(k.label), tone: expenseTone(k.label) }))}
-                          onChange={v => put({ category: v })} />
+                          onChange={v => put({ category: v })} /></div>
                         <span className="relative">
                           <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-ink-400">₹</span>
                           <input type="number" inputMode="decimal" min={0} className="input h-10 pl-7 pr-7" aria-label="Amount" value={x.amount || ''} placeholder="from bill" onChange={e => put({ amount: Number(e.target.value) })} />
@@ -1201,7 +1202,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
                           <BillButton compact fills empty={!x.amount} claimId={c.id} kind="expense" ownerId={x.id} bills={data.bills} editable needed={needsBill('expense', x, over)} claimed={x.amount || null}
                             onRead={a => { if (!x.amount) put({ amount: a }) }} onChange={refresh} />
                         </span>
-                        <input className="input col-span-3 h-10 sm:col-span-1" aria-label="Description" placeholder="What it was for" value={x.description ?? ''} onChange={e => put({ description: e.target.value })} />
+                        <input className="input col-span-2 h-10 sm:col-span-1" aria-label="Description" placeholder="What it was for" value={x.description ?? ''} onChange={e => put({ description: e.target.value })} />
                       </div>
                       {expenseRole(x.category) === 'tools' && x.amount > Number(data.policy.tool_max ?? 500) && <p className="mt-1 text-xs text-amber-800">Tools above {money(Number(data.policy.tool_max ?? 500))} go through petty cash</p>}
                     </div>
