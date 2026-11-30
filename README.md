@@ -49,7 +49,7 @@ their settings live in Supabase, not here.
 
 ## Database
 
-Migrations are in `supabase/migrations` (`te_0001` … `te_0174` as of 26 Nov 2026), applied by
+Migrations are in `supabase/migrations` (`te_0001` … `te_0178` as of 30 Nov 2026), applied by
 hand one at a time, in order. `te_0001`–`te_0011` built the first,
 trip-tracking design; `te_0012` replaced it with claims by the day and left the
 old `travel_*` tables in place, unread. Every write goes through a `te_*`
@@ -63,8 +63,8 @@ Travel Desk's and admins').
 | te_0071–te_0073, te_0085, te_0087–te_0088, te_0102–te_0103, te_0159 | Places named by hand are shared, a second home, home required and changed at most monthly, the home circle setting |
 | te_0074, te_0096–te_0097, te_0122–te_0123, te_0160, te_0167–te_0168, te_0174 | Uber, taxi and bike; out-of-policy vehicle approval; Aurum grades and per diem; Specialists' DA; the monthly auto limit |
 | te_0075–te_0078, te_0090, te_0172 | Deputation: a state, dates and a letter, approved by the manager |
-| te_0082–te_0084, te_0086, te_0088–te_0089, te_0092, te_0108, te_0120–te_0121, te_0124, te_0147 | Visit photos: one per visit, matched to a ride, removed after payment |
-| te_0104, te_0107, te_0109–te_0110, te_0113, te_0129, te_0150–te_0157, te_0169–te_0170 | Start my day and End my day, reminders, restarts |
+| te_0082–te_0084, te_0086, te_0088–te_0089, te_0092, te_0108, te_0120–te_0121, te_0124, te_0147, te_0175, te_0177–te_0178 | Visit photos: one per visit, matched to a ride, removed after payment; one-off extra Photo not possible; none needed for the day's last ride ending at End my day (also when pressed the next morning within 100 m) |
+| te_0104, te_0107, te_0109–te_0110, te_0113, te_0129, te_0150–te_0157, te_0169–te_0170, te_0176 | Start my day and End my day, reminders, restarts; a rough Start my day location is left out of the speed check |
 | te_0093–te_0094, te_0081, te_0105, te_0133–te_0135, te_0173 | Claim a day within 3 days, manager recall and delete, bills needed on send, not a bill |
 | te_0079, te_0112, te_0130, te_0140–te_0149, te_0161–te_0166, te_0171 | Km: the desk's km, route screenshots, km bands, Google's roads and longer-road reasons |
 | te_0095, te_0098–te_0101, te_0111, te_0114–te_0119, te_0136–te_0139 | Reports for SW Admin, policy history, live usage, the Travel Desk's live view and the watch log |
