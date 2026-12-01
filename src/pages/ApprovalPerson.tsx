@@ -1,12 +1,13 @@
 import { useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, Check, CheckCheck, MapPin, Target, FileSpreadsheet, History, ReceiptText, Route, ShieldAlert, TriangleAlert, Wallet } from 'lucide-react'
+import { ArrowLeft, Check, CheckCheck, Gauge, House, MapPin, Target, ReceiptIndianRupee, FileSpreadsheet, History, ReceiptText, Route, ShieldAlert, TriangleAlert, Wallet } from 'lucide-react'
 import ApproveAll from '@/components/ApproveAll'
 import { exportApprovals } from '@/lib/exportApprovals'
 import { initialsOf } from '@/components/Avatar'
 import { useAsk } from '@/components/Ask'
 import { PageLoader } from '@/components/ui'
-import { STATUS, claimName, dayRange, km, money, rideAmount, useClaimAction, useInbox } from '@/lib/claims'
+import { useQuery } from '@tanstack/react-query'
+import { MODES, STATUS, claimName, dayRange, km, money, rideAmount, rpc, useClaimAction, useInbox } from '@/lib/claims'
 import { TABS, useClaimsData } from '@/pages/Inbox'
 import { claimIssues } from '@/pages/ClaimPage'
 
@@ -32,6 +33,9 @@ export default function ApprovalPerson() {
   const list = all.filter(c => (tab === 'waiting' ? c.waiting : tab === 'pending' ? !c.waiting && c.status !== 'paid' : !c.waiting && c.status === 'paid'))
   // Each claim whole, opened out under its row (the user, 29 Oct: the director found it "very blank").
   const full = useClaimsData(list.map(c => c.id))
+  // Days whose first ride started outside the home circle, a claim each (te_0180; the user, 1 Dec).
+  const awayIds = list.map(c => c.id)
+  const { data: away } = useQuery({ queryKey: ['te_claims_away', awayIds], enabled: awayIds.length > 0, queryFn: () => rpc<Record<string, number>>('te_claims_away', { p_claims: awayIds }) })
   const issues = Object.fromEntries(list.filter(c => c.waiting && full[c.id]).map(c => [c.id, claimIssues(full[c.id]!)]))
   if (isLoading) return <PageLoader />
   const who = all[0]
@@ -82,12 +86,30 @@ export default function ApprovalPerson() {
   // What the person was given in advance and no claim has taken yet (te_0063).
   const box = list.map(c => full[c.id]?.claim.advance_box).find(Boolean)
   const open = box ? Math.max(0, Number(box.given) - Number(box.before) - list.reduce((t, c) => t + Number(full[c.id]?.claim.advance ?? 0), 0)) : 0
+  /*
+    Km claimed over the map's on bike and car rides (the user, 1 Dec: "above grid data
+    show 2,4").
+  */
+  let kmClaimed = 0, kmMap = 0
+  for (const c of list) {
+    const d = full[c.id]; if (!d) continue
+    for (const x of d.days) {
+      for (const r of x.rides) if (MODES[r.mode]?.perKm && r.claimed_km != null && r.map_km) { kmClaimed += Number(r.claimed_km); kmMap += Number(r.map_km) }
+    }
+  }
+  const overPct = kmMap > 0 ? Math.round((kmClaimed - kmMap) / kmMap * 100) : 0
+  const awayDays = list.reduce((t, c) => t + (away?.[c.id] ?? 0), 0), allDays = list.reduce((t, c) => t + Number(c.days ?? 0), 0)
   const tiles: Array<{ label: string; value: string; sub?: string; show: boolean; icon: typeof Route; tone: string; wide: boolean }> = [
+    // In the user's order (1 Dec): claim, km, km over map, average, out of policy, away from home; the rest after.
+    { label: 'Claim', value: money(sum('total')), show: true, icon: ReceiptText, tone: 'sky', wide: true },
     { label: 'Km', value: km(sum('km')), show: sum('km') > 0, icon: Route, tone: 'ink', wide: false },
-    { label: 'Claim', value: money(sum('total')), show: true, icon: ReceiptText, tone: 'sky', wide: false },
+    { label: 'Km over map', value: overPct === 0 ? 'Same as map' : `${overPct > 0 ? '+' : ''}${overPct}%`, sub: `bike & car ${km(kmClaimed)} · map ${km(kmMap)}`, show: kmMap > 0, icon: Gauge, tone: overPct >= 10 ? 'amber' : 'ink', wide: false },
+    { label: 'Average per claim', value: money(per), sub: `${list.length} ${list.length === 1 ? 'claim' : 'claims'}`, show: list.length > 0, icon: ReceiptIndianRupee, tone: 'ink', wide: false },
+    { label: 'Out of policy', value: `${red} ${red === 1 ? 'claim' : 'claims'}`, show: red > 0, icon: ShieldAlert, tone: 'cyrixRed', wide: false },
+    // Days started away from home, summed (te_0180; the user, 1 Dec).
+    { label: 'Started away from home', value: `${awayDays} of ${allDays} ${allDays === 1 ? 'day' : 'days'}`, show: away != null, icon: House, tone: awayDays ? 'amber' : 'ink', wide: false },
     { label: earlier.length === 1 ? 'Last claim' : `Last ${earlier.length} claims, average`, value: money(avg), sub: change, show: earlier.length > 0, icon: History, tone: 'ink', wide: false },
     { label: 'Advance not settled', value: money(open), show: open > 0, icon: Wallet, tone: 'amber', wide: false },
-    { label: 'Out of policy', value: `${red} ${red === 1 ? 'claim' : 'claims'}`, show: red > 0, icon: ShieldAlert, tone: 'cyrixRed', wide: true },
   ].filter(t => t.show)
   // Written out whole, so Tailwind keeps them.
   const TONE: Record<string, { tile: string; dot: string; ink: string }> = {
@@ -121,54 +143,57 @@ export default function ApprovalPerson() {
           )}
           {/* The summary in the same card, small, so the claims start high on the page (the user, 30 Oct: "compact this and move summary up"). */}
           {list.length > 0 && (
-            <div className="grid w-full gap-x-6 gap-y-3 border-t border-ink-100 pt-3 lg:grid-cols-[1.2fr_1fr_1fr]">
-              <div className="grid grid-cols-2 gap-1.5">
-                {tiles.map(t => {
-                  const I = t.icon, c = TONE[t.tone]
-                  return (
-                    <div key={t.label} className={`min-w-0 rounded-lg px-2.5 py-1.5 ring-1 ${c.tile}`}>
-                      <div className="min-w-0">
-                        <p className={`flex items-center gap-1 truncate text-[11px] font-medium ${c.ink}`}><I className="h-3.5 w-3.5 shrink-0" />{t.label}</p>
-                        <p className="truncate text-sm font-semibold tabular-nums text-ink-900">{t.value}{t.sub && <span className="ml-1 text-[11px] font-normal text-ink-500">{t.sub}</span>}</p>
-                        {t.label === 'Claim' && parts.length > 0 && (
-                          <p className="flex flex-wrap gap-x-2 text-[11px] text-ink-600">
-                            {parts.map(p => <span key={p.label} className="inline-flex items-center gap-1 whitespace-nowrap"><span className={`h-1.5 w-1.5 rounded-full ${p.dot}`} />{p.label} {money(p.v)}</span>)}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-              {/* Each purpose and place a small chip, its figures beside its name (the user, 30 Oct: "why day 1 far away?"; the grid "looks bad"). */}
+            /*
+              One row of tiles under the name (the user, 1 Dec: "merge it into 2 rows"): the figures as wide as they
+              need, then By purpose and Most visited as two more tiles sharing what is left, long names cut short.
+            */
+            // Two fixed lines whatever the zoom (the user, 1 Dec: "why zooming out make by purpose up?").
+            <div className="grid w-full gap-1.5 border-t border-ink-100 pt-3">
+            <div className="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap">
+              {tiles.map((t, k) => {
+                const I = t.icon, c = TONE[t.tone]
+                const lone = k === tiles.length - 1 && tiles.length % 2 === 1
+                return (
+                  <div key={t.label} className={`min-w-0 shrink-0 rounded-lg sm:grow px-2.5 py-1.5 ring-1 ${c.tile}${(t.wide && parts.length > 1) || lone ? ' col-span-2' : ''}`}>
+                    <p className={`flex items-center gap-1 truncate text-[11px] font-medium ${c.ink}`}><I className="h-3.5 w-3.5 shrink-0" />{t.label}</p>
+                    {/* The claim's parts beside its amount, so every tile is two lines (the user, 1 Dec: "making row height more"). */}
+                    <p className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-sm font-semibold tabular-nums text-ink-900"><span className="truncate">{t.value}</span>{t.sub && <span className="text-[11px] font-normal text-ink-500">{t.sub}</span>}
+                      {t.label === 'Claim' && parts.map(p => <span key={p.label} className="inline-flex items-center gap-1 whitespace-nowrap text-[11px] font-normal text-ink-600"><span className={`h-1.5 w-1.5 rounded-full ${p.dot}`} />{p.label} {money(p.v)}</span>)}
+                    </p>
+                  </div>
+                )
+              })}
+            </div>
+            <div className="grid gap-1.5 md:grid-cols-2">
               {purposes.length > 0 && (
-                <div className="min-w-0">
-                  <p className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-ink-500"><Target className="h-3.5 w-3.5 text-violet-600" /> By purpose</p>
-                  <div className="flex flex-wrap gap-1.5">
+                <div className="min-w-0 rounded-lg bg-violet-50 px-2.5 py-1.5 ring-1 ring-violet-200" title={purposes.map(([n, v]) => `${n} · ${v.days} ${v.days === 1 ? 'day' : 'days'} · ${money(v.amount)}`).join('\n')}>
+                  <p className="flex items-center gap-1 truncate text-[11px] font-medium text-violet-800"><Target className="h-3.5 w-3.5 shrink-0" />By purpose</p>
+                  <p className="flex min-w-0 flex-wrap gap-x-3 text-xs">
                     {purposes.slice(0, 4).map(([name, v]) => (
-                      <span key={name} className="inline-flex max-w-full items-baseline gap-1.5 rounded-lg bg-violet-50 px-2.5 py-1 text-sm ring-1 ring-violet-200/70">
-                        <span className="truncate font-medium text-ink-900">{name}</span>
-                        <span className="shrink-0 text-xs text-ink-500">{v.days} {v.days === 1 ? 'day' : 'days'}</span>
+                      <span key={name} className="inline-flex min-w-0 max-w-full items-baseline gap-1">
+                        <span className="max-w-[12rem] truncate font-medium text-ink-900">{name}</span>
+                        <span className="shrink-0 text-ink-500">{v.days} {v.days === 1 ? 'day' : 'days'}</span>
                         <span className="shrink-0 font-semibold tabular-nums text-violet-800">{money(v.amount)}</span>
                       </span>
                     ))}
-                  </div>
+                  </p>
                 </div>
               )}
               {topPlaces.length > 0 && (
-                <div className="min-w-0">
-                  <p className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-ink-500"><MapPin className="h-3.5 w-3.5 text-cyrixRed-600" /> Most visited</p>
-                  <div className="flex flex-wrap gap-1.5">
+                <div className="min-w-0 rounded-lg bg-rose-50 px-2.5 py-1.5 ring-1 ring-rose-200" title={topPlaces.map(([n, v]) => `${n} · ${v} ${v === 1 ? 'visit' : 'visits'}`).join('\n')}>
+                  <p className="flex items-center gap-1 truncate text-[11px] font-medium text-cyrixRed-800"><MapPin className="h-3.5 w-3.5 shrink-0" />Most visited</p>
+                  <p className="flex min-w-0 flex-wrap gap-x-3 text-xs">
                     {topPlaces.map(([name, n], i) => (
-                      <span key={name} className="inline-flex max-w-full items-center gap-1.5 rounded-lg bg-rose-50 py-1 pl-1 pr-2.5 text-sm ring-1 ring-rose-200/70">
-                        <span className="grid h-5 w-5 shrink-0 place-items-center rounded-md bg-rose-100 text-[11px] font-bold text-rose-700">{i + 1}</span>
-                        <span className="truncate font-medium text-ink-900">{name}</span>
-                        <span className="shrink-0 text-xs text-ink-500">{n} {n === 1 ? 'visit' : 'visits'}</span>
+                      <span key={name} className="inline-flex min-w-0 max-w-full items-baseline gap-1">
+                        <span className="shrink-0 font-bold text-rose-700">{i + 1}</span>
+                        <span className="max-w-[12rem] truncate font-medium text-ink-900">{name}</span>
+                        <span className="shrink-0 text-ink-500">{n} {n === 1 ? 'visit' : 'visits'}</span>
                       </span>
                     ))}
-                  </div>
+                  </p>
                 </div>
               )}
+            </div>
             </div>
           )}
         </div>
@@ -179,7 +204,7 @@ export default function ApprovalPerson() {
             <table className="w-full min-w-[46rem] text-sm">
               <thead>
                 <tr className="whitespace-nowrap border-b border-ink-100 bg-ink-50 text-left text-[11px] font-semibold uppercase tracking-wide text-ink-500">
-                  <th className="px-3 py-2">Claim</th><th className="px-3 py-2">Dates</th><th className="px-3 py-2 text-right">Km</th>
+                  <th className="px-3 py-2">Claim</th><th className="px-3 py-2">Dates</th><th className="px-3 py-2 text-right">Km</th><th className="px-3 py-2">From home</th>
                   <th className="px-3 py-2 text-right">Travel</th><th className="px-3 py-2 text-right">DA</th><th className="px-3 py-2 text-right">Other</th>
                   <th className="px-3 py-2 text-right">Total</th><th className="px-3 py-2" /><th className="px-3 py-2" />
                 </tr>
@@ -196,6 +221,7 @@ export default function ApprovalPerson() {
                       <td className="px-3 py-2.5"><b className="font-semibold text-ink-900">{c.number}</b> <span className="text-xs text-ink-500">{claimName(c.month, c.part)}</span></td>
                       <td className="px-3 py-2.5 text-ink-700">{dayRange(c.first_day, c.last_day)}</td>
                       <td className="px-3 py-2.5 text-right tabular-nums text-ink-700">{c.km > 0 ? km(c.km) : '—'}</td>
+                      <td className="px-3 py-2.5">{away?.[c.id] ? <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-800"><TriangleAlert className="h-3.5 w-3.5" />{away[c.id]} {away[c.id] === 1 ? 'day' : 'days'} away</span> : <span className="text-ink-300">—</span>}</td>
                       <td className="px-3 py-2.5 text-right tabular-nums text-ink-700">{Number(c.travel) > 0 ? money(c.travel) : '—'}</td>
                       <td className="px-3 py-2.5 text-right tabular-nums text-ink-700">{Number(c.da) > 0 ? money(c.da) : '—'}</td>
                       <td className="px-3 py-2.5 text-right tabular-nums text-ink-700">{other > 0 ? money(other) : '—'}</td>

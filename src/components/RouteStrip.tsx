@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useAsk } from '@/components/Ask'
-import { MODES, inkVars, km, money, outOfPolicy, policyNote, rideAmount, type Day, type Rule } from '@/lib/claims'
+import { MODES, homeKm, inkVars, km, kmFromHome, money, outOfPolicy, policyNote, rideAmount, type Day, type Rule } from '@/lib/claims'
 import type { VehicleSpan } from '@/lib/vehicles'
 
 /*
@@ -13,7 +13,7 @@ const MIN_STEP = 110
 const EDGE = 24
 const PIN = { home: '#1D9E75', change: '#888780', hospital: '#E24B4A', hotel: '#7F77DD', place: '#E24B4A' }
 
-export default function RouteStrip({ days, rule, grade, vehicles }: { days: Day[]; rule: Rule | undefined; grade?: string | null; vehicles?: VehicleSpan[] }) {
+export default function RouteStrip({ days, rule, grade, vehicles, home, homeLimit = 3000 }: { days: Day[]; rule: Rule | undefined; grade?: string | null; vehicles?: VehicleSpan[]; home?: { lat: number; lng: number } | null; homeLimit?: number }) {
   const ask = useAsk()
   // As wide as the card (the user, 17 Oct: "why cant it be stretched").
   const box = useRef<HTMLDivElement>(null)
@@ -28,7 +28,10 @@ export default function RouteStrip({ days, rule, grade, vehicles }: { days: Day[
   const rides = days.flatMap(d => d.rides.map(r => ({ ...r, day: d })))
   if (!rides.length) return <div ref={box} />
   const tickets = days.flatMap(d => d.tickets)
-  type Stop = { name: string; kind: keyof typeof PIN; sub?: string }
+  // Each stop's km from home under its name (te_0180; the user, 1 Dec).
+  type Stop = { name: string; kind: keyof typeof PIN; sub?: string; away?: string }
+  // Only a place outside the home circle: Home itself says so already (the user, 1 Dec).
+  const away = (lat: number | null | undefined, lng: number | null | undefined) => { const k = kmFromHome(home, lat, lng); return k == null || k * 1000 <= homeLimit ? undefined : `${homeKm(k)} from home` }
   const stops: Stop[] = []
   const kindOf = (name: string | null, i: number, last: boolean): Stop['kind'] => {
     const n = (name ?? '').toLowerCase()
@@ -38,10 +41,10 @@ export default function RouteStrip({ days, rule, grade, vehicles }: { days: Day[
     return last || i === 0 ? 'place' : 'change'
   }
   rides.forEach((r, i) => {
-    if (i === 0) stops.push({ name: r.from_name ?? 'Start', kind: kindOf(r.from_name, 0, false) })
-    else if ((rides[i - 1].to_name ?? '') !== (r.from_name ?? '')) stops.push({ name: r.from_name ?? '', kind: kindOf(r.from_name, 1, false) })
+    if (i === 0) stops.push({ name: r.from_name ?? 'Start', kind: kindOf(r.from_name, 0, false), away: away(r.from_lat, r.from_lng) })
+    else if ((rides[i - 1].to_name ?? '') !== (r.from_name ?? '')) stops.push({ name: r.from_name ?? '', kind: kindOf(r.from_name, 1, false), away: away(r.from_lat, r.from_lng) })
     const t = tickets.find(x => x.place && r.to_name && r.to_name.toLowerCase().includes(x.place.toLowerCase()))
-    stops.push({ name: r.to_name ?? 'End', kind: kindOf(r.to_name, i + 1, i === rides.length - 1), sub: t ? `Ticket ${t.ticket_no}` : undefined })
+    stops.push({ name: r.to_name ?? 'End', kind: kindOf(r.to_name, i + 1, i === rides.length - 1), sub: t ? `Ticket ${t.ticket_no}` : undefined, away: away(r.to_lat, r.to_lng) })
   })
   // Rides drawn between consecutive stops; a gap (a ride starting elsewhere) is left undrawn.
   const segs: Array<{ from: number; ride: typeof rides[number] }> = []
@@ -55,8 +58,8 @@ export default function RouteStrip({ days, rule, grade, vehicles }: { days: Day[
   const w = Math.max(room || 300, (stops.length - 1) * STEP + 2 * EDGE)
   const names = fitNames(stops.map(x => x.name), STEP)
   // Below the line: each name's one or two lines, then its ticket; the total under the tallest of them.
-  const below = Math.max(...stops.map((s, i) => names[i].length * 15 + (s.sub ? 15 : 0)))
-  const H = 116 + below + 4
+  const below = Math.max(...stops.map((s, i) => names[i].length * 15 + (s.sub ? 15 : 0) + (s.away ? 15 : 0)))
+  const H = 62 + below + 4
   return (
     <div ref={box} className="overflow-x-auto">
       <svg viewBox={`0 0 ${w} ${H}`} width={w} height={H} role="img" className="max-w-none">
@@ -66,21 +69,24 @@ export default function RouteStrip({ days, rule, grade, vehicles }: { days: Day[
           const x1 = EDGE + from * STEP, x2 = EDGE + (from + 1) * STEP
           return (
             <g key={ride.id}>
-              <line x1={x1} y1={84} x2={x2} y2={84} stroke={m.color} strokeWidth={5} strokeLinecap="round" />
-              <m.icon x={(x1 + x2) / 2 - 9} y={14} width={18} height={18} className="mode-ink" style={inkVars(m)} strokeWidth={2.2} />
+              {/* The line breaks for its mode's icon, with the km and ₹ under it (the user, 1 Dec). */}
+              <line x1={x1} y1={14} x2={(x1 + x2) / 2 - 15} y2={14} stroke={m.color} strokeWidth={5} strokeLinecap="round" />
+              <line x1={(x1 + x2) / 2 + 15} y1={14} x2={x2} y2={14} stroke={m.color} strokeWidth={5} strokeLinecap="round" />
+              <m.icon x={(x1 + x2) / 2 - 9} y={5} width={18} height={18} className="mode-ink" style={inkVars(m)} strokeWidth={2.2} />
               {outOfPolicy(ride.mode, rule, vehicles, ride.day.day ?? undefined) && (
                 // A press says what the mark means — a phone has no hover (the user, 21 Oct).
                 <g role="button" aria-label="Why the red mark" className="cursor-pointer" onClick={() => void ask.alert('Needs prior approval', policyNote(m.label, grade), 'warn')}>
                   <title>{policyNote(m.label, grade)}</title>
-                  <circle cx={(x1 + x2) / 2 + 20} cy={15} r={16} fill="transparent" />
-                  <circle cx={(x1 + x2) / 2 + 20} cy={15} r={8} fill="#E30613" stroke="rgb(var(--surface))" strokeWidth={2} />
-                  <text x={(x1 + x2) / 2 + 20} y={19} textAnchor="middle" style={{ fontSize: 11, fontWeight: 700, fill: '#fff' }}>!</text>
+                  <circle cx={(x1 + x2) / 2 + 14} cy={6} r={12} fill="transparent" />
+                  <circle cx={(x1 + x2) / 2 + 14} cy={6} r={6} fill="#E30613" stroke="rgb(var(--surface))" strokeWidth={2} />
+                  <text x={(x1 + x2) / 2 + 14} y={9.5} textAnchor="middle" style={{ fontSize: 9, fontWeight: 700, fill: '#fff' }}>!</text>
                 </g>
               )}
-              <text x={(x1 + x2) / 2} y={50} textAnchor="middle" className="mode-fill" style={{ fontSize: 11, fontWeight: 600, ...inkVars(m) }}>
-                {m.label}{m.perKm && ride.claimed_km != null ? ` · ${km(ride.claimed_km)}` : ride.map_km != null ? ` · ${km(ride.map_km)}` : ''}
+              <text x={(x1 + x2) / 2} y={38} textAnchor="middle" className="mode-fill" style={{ fontSize: 11, fontWeight: 600, ...inkVars(m) }}>
+                <title>{m.label}</title>
+                {m.perKm && ride.claimed_km != null ? `${km(ride.claimed_km)} · ` : ride.map_km != null ? `${km(ride.map_km)} · ` : ''}
+                <tspan className="fill-ink-500" style={{ fontWeight: 400 }}>{money(rideAmount(ride, rule))}</tspan>
               </text>
-              <text x={(x1 + x2) / 2} y={66} textAnchor="middle" className="fill-ink-500" style={{ fontSize: 11 }}>{money(rideAmount(ride, rule))}</text>
             </g>
           )
         })}
@@ -95,11 +101,12 @@ export default function RouteStrip({ days, rule, grade, vehicles }: { days: Day[
           return (
             <g key={i}>
               <title>{s.name}</title>
-              <circle cx={x} cy={84} r={filled ? 10 : 9} fill={filled ? c : 'rgb(var(--surface))'} stroke={filled ? 'rgb(var(--surface))' : c} strokeWidth={3} />
-              <text x={tx} y={116} textAnchor={anchor} className="fill-ink-900" style={{ fontSize: 12, fontWeight: 600 }}>
+              <circle cx={x} cy={14} r={filled ? 10 : 9} fill={filled ? c : 'rgb(var(--surface))'} stroke={filled ? 'rgb(var(--surface))' : c} strokeWidth={3} />
+              <text x={tx} y={62} textAnchor={anchor} className="fill-ink-900" style={{ fontSize: 12, fontWeight: 600 }}>
                 {names[i].map((line, k) => <tspan key={k} x={tx} dy={k ? 15 : 0}>{line}</tspan>)}
               </text>
-              {s.sub && <text x={tx} y={116 + names[i].length * 15} textAnchor={anchor} className="fill-ink-500" style={{ fontSize: 11 }}>{s.sub}</text>}
+              {s.sub && <text x={tx} y={62 + names[i].length * 15} textAnchor={anchor} className="fill-ink-500" style={{ fontSize: 11 }}>{s.sub}</text>}
+              {s.away && <text x={tx} y={62 + names[i].length * 15 + (s.sub ? 15 : 0)} textAnchor={anchor} className="fill-ink-500" style={{ fontSize: 11 }}>{s.away}</text>}
             </g>
           )
         })}

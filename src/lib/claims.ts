@@ -254,6 +254,8 @@ export interface ClaimData {
   vehicles?: VehicleSpan[]
   /** Start my day (te_0104): the day it is asked from, and the claim month's starts. */
   day_start_from?: string | null; day_starts?: DayStart[]
+  /** The claimant's saved home and home circle in metres (te_0180), for how far from home each day started. */
+  home_ll?: { lat: number; lng: number } | null; home_limit?: number
   /** End my day (te_0109): the day it is asked from, and the claim month's ends. */
   day_end_from?: string | null; day_ends?: DayStart[]
   /** Restart my day (te_0170): when, where, why, and the end it replaced. */
@@ -887,6 +889,12 @@ export async function autoDa(from: Place | null, places: Place[], stay: boolean)
 export const DA_RANK: Record<DaKind, number> = { none: 0, in_district: 1, out_district: 2, out_state: 3, out_state_stay: 4, deputation: 5, aurum_actual: 2, aurum_per_diem_board: 3, aurum_per_diem_lodging: 3, aurum_per_diem: 4 }
 
 /** Straight-line km between two points. */
+/** km from home, or null without a home or a place (te_0180). */
+export function kmFromHome(home: { lat: number; lng: number } | null | undefined, lat: number | null | undefined, lng: number | null | undefined) {
+  return home && lat != null && lng != null ? distanceKm(home, { lat, lng }) : null
+}
+/** "0.4 km" under 10 km, "14 km" above. */
+export const homeKm = (k: number) => `${k < 10 ? k.toFixed(1) : Math.round(k)} km`
 export function distanceKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
   const rad = (x: number) => (x * Math.PI) / 180
   const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2
@@ -1299,10 +1307,11 @@ export const useMyClaims = () => useQuery({
 })
 export const useClaim = (id: string | undefined) => useQuery({
   queryKey: ['te_claim', id], enabled: !!id,
-  queryFn: () => Promise.all([rpc<ClaimData>('te_claim', { p_claim: id }), rpc<VehicleSpan[]>('te_claim_vehicles', { p_claim: id }), rpc<{ from: string | null; starts: DayStart[]; end_from?: string | null; end_first_from?: string | null; ends?: DayStart[]; restarts?: Array<DayStart & { reason: string; ended_at: string }> }>('te_claim_starts', { p_claim: id }), rpc<string[]>('te_ticket_purposes')]).then(([d, v, s, tp]) => {
+  queryFn: () => Promise.all([rpc<ClaimData>('te_claim', { p_claim: id }), rpc<VehicleSpan[]>('te_claim_vehicles', { p_claim: id }), rpc<{ home?: { lat: number; lng: number } | null; home_limit?: number; from: string | null; starts: DayStart[]; end_from?: string | null; end_first_from?: string | null; ends?: DayStart[]; restarts?: Array<DayStart & { reason: string; ended_at: string }> }>('te_claim_starts', { p_claim: id }), rpc<string[]>('te_ticket_purposes')]).then(([d, v, s, tp]) => {
     setTicketPurposes(tp ?? null)
     d.vehicles = v ?? []
     d.day_start_from = s?.from ?? null; d.day_starts = s?.starts ?? []
+    d.home_ll = s?.home ?? null; d.home_limit = s?.home_limit ?? 3000
     d.day_end_from = s?.end_from ?? null; d.day_ends = s?.ends ?? []; d.day_restarts = s?.restarts ?? []; d.end_first_from = s?.end_first_from ?? null
     d.purposes = alphabetical(d.purposes ?? [], p => p)
     if (d.expense_kinds) d.expense_kinds = alphabetical(d.expense_kinds, k => k.label)

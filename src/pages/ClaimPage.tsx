@@ -24,6 +24,7 @@ import {
   DA_KINDS, DA_RANK, isAurum, MODES, billMatches, billRead, kmChanged, companyOf, distanceKm, expenseIcon, outOfPolicy, policyNote, STATUS, todayIso, dayName, dayTotal, hotelLimit, km, kmOver, money, monthName, needsBill, ticketVisited, rideAmount,
   useClaim, useClaimAction, type ClaimData, type Day, type ModeCode, type Ride, type SharedRide, shortExtra, dayExtra, roadWhyPct, setRoadRules,
   autoAfterBike, autoOver,
+  homeKm, kmFromHome,
 } from '@/lib/claims'
 
 /*
@@ -584,7 +585,29 @@ function DayCard({ d, data, tripDay, tol, over, onEdit, onMap, onMapDays, onDele
         </div>
       </div>
 
-      <RouteStrip days={[d]} rule={rule} grade={c.grade} vehicles={data.vehicles} />
+      {/* How far from home the day started and ended (te_0180; the user, 1 Dec). Amber outside the home circle; a trip's later day grey. */}
+      {(() => {
+        const first = d.rides[0], last = d.rides[d.rides.length - 1]
+        const s = first ? kmFromHome(data.home_ll, first.from_lat, first.from_lng) : null
+        const e = last ? kmFromHome(data.home_ll, last.to_lat, last.to_lng) : null
+        if (s == null && e == null) return null
+        const lim = (data.home_limit ?? 3000) / 1000
+        // Only away from home: the route's Home dot already says the rest (the user, 1 Dec).
+        const chip = (k: number, off: string, trip: boolean) => {
+          const tone = trip ? 'bg-ink-50 text-ink-700 ring-ink-200' : 'bg-amber-50 text-amber-900 ring-amber-300'
+          return <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ${tone}`}><TriangleAlert className="h-3.5 w-3.5" />{off} {homeKm(k)} from home</span>
+        }
+        const sAway = s != null && s > lim, eAway = e != null && e > lim
+        if (!sAway && !eAway) return null
+        return (
+          <div className="flex flex-wrap gap-1.5">
+            {sAway && chip(s!, 'Started', !!d.continues_day)}
+            {eAway && chip(e!, 'Ended', true)}
+          </div>
+        )
+      })()}
+
+      <RouteStrip days={[d]} rule={rule} grade={c.grade} vehicles={data.vehicles} home={data.home_ll} homeLimit={data.home_limit} />
 
       {/* What the day's total is made of (the user, 19 Oct: "6116 in travel and others what, user should be clear"). */}
       {(() => {
