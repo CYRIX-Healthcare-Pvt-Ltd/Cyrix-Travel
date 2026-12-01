@@ -6,7 +6,7 @@ import { useAsk } from '@/components/Ask'
 import { Alert, PageLoader, Spinner } from '@/components/ui'
 import { supabase } from '@/lib/supabase'
 import { useHomeChanges } from '@/lib/travel'
-import { placeName, whereAmI } from '@/lib/geo'
+import { HOME_NEAR_M, homeFix, lineKm, placeName, type Fix } from '@/lib/geo'
 import type { Place } from '@/lib/claims'
 
 /*
@@ -33,7 +33,9 @@ export default function HomeGate({ children }: { children: ReactNode }) {
   const [shown, setShown] = useState(preview)
   const [busy, setBusy] = useState(false)
   // The map, open on where the phone is after I'm at home, to see the pin before setting it (the user, 3 Nov).
-  const [onMap, setOnMap] = useState<{ at: Place | null } | null>(null)
+  const [onMap, setOnMap] = useState<{ at: Place | null; near?: Place } | null>(null)
+  // Where the phone was: a home is set within 200 m of it, by either button (the user, 1 Dec).
+  const [fix, setFix] = useState<Fix | null>(null)
   const [err, setErr] = useState<{ at: 'here' | 'map'; text: string; n: number } | null>(null)
   const fail = (at: 'here' | 'map', text: string) => setErr(x => ({ at, text, n: (x?.n ?? 0) + 1 }))
 
@@ -51,7 +53,8 @@ export default function HomeGate({ children }: { children: ReactNode }) {
   const here = async () => {
     setBusy(true); setErr(null)
     try {
-      const at = await whereAmI()
+      const at = await homeFix()
+      setFix(at)
       setOnMap({ at: { name: (await placeName(at)) ?? `${at.lat.toFixed(4)}, ${at.lng.toFixed(4)}`, lat: at.lat, lng: at.lng } })
     } catch (e) { fail('here', (e as Error).message) } finally { setBusy(false) }
   }
@@ -59,8 +62,20 @@ export default function HomeGate({ children }: { children: ReactNode }) {
   const fromMap = async (p: Place, gps: boolean) => {
     const from = onMap?.at ? 'here' : 'map'
     setOnMap(null); setErr(null)
+    if (!fix) { fail(from, 'Your location could not be read. Try again.'); return }
+    const m = Math.round(lineKm(fix, p) * 1000)
+    if (m > HOME_NEAR_M) { fail(from, `Home must be within ${HOME_NEAR_M} m of where you are now. This pin is ${m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${m} m`} away.`); return }
     try { await save(p, gps ? 'here' : 'map', p.name && p.name !== '…' ? p.name : `${p.lat.toFixed(4)}, ${p.lng.toFixed(4)}`) }
     catch (e) { fail(from, (e as Error).message) }
+  }
+
+  const mapOpen = async () => {
+    setBusy(true); setErr(null)
+    try {
+      const at = await homeFix()
+      setFix(at)
+      setOnMap({ at: null, near: { name: '', lat: at.lat, lng: at.lng } })
+    } catch (e) { fail('map', (e as Error).message) } finally { setBusy(false) }
   }
 
   return (
@@ -78,14 +93,14 @@ export default function HomeGate({ children }: { children: ReactNode }) {
           {err?.at === 'here' && <div className="mt-2 text-left"><Alert key={err.n} kind="error">{err.text}</Alert></div>}
         </div>
         <div>
-          <button type="button" className="btn-secondary h-14 w-full justify-center rounded-xl text-base" disabled={busy} onClick={() => { setErr(null); setOnMap({ at: null }) }}>
+          <button type="button" className="btn-secondary h-14 w-full justify-center rounded-xl text-base" disabled={busy} onClick={() => void mapOpen()}>
             <MapIcon className="h-5 w-5" /> Mark it on the map
           </button>
           {err?.at === 'map' && <div className="mt-2 text-left"><Alert key={err.n} kind="error">{err.text}</Alert></div>}
         </div>
       </div>
       {onMap && (
-        <PlacePicker title="Your home" start={onMap.at} startGps={!!onMap.at} quick={[]} plain yes="Set as home"
+        <PlacePicker title="Your home" start={onMap.at} near={onMap.near ?? null} startGps={!!onMap.at} quick={[]} plain yes="Set as home"
           onPick={(p, _n, _named, gps) => void fromMap(p, !!gps)} onClose={() => setOnMap(null)} />
       )}
     </div>

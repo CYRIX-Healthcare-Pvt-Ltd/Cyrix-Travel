@@ -32,6 +32,16 @@ export function whereAmI(): Promise<Fix> {
 export const onlyApproximate = (f: Fix | null) => !!f && f.accuracy >= 1000 && f.accuracy <= 3500
 export const PRECISE_HELP = 'Your phone gives only an approximate location. Open Settings › Apps › Chrome › Permissions › Location, turn on Use precise location, then press Try again.'
 
+/** A home is set within this of where the phone is (the user, 1 Dec: "at that only process set home accuracy to 200 mtrs"). */
+export const HOME_NEAR_M = 200
+/** The phone's reading for setting a home: refused when it may be out by more than 200 m. */
+export async function homeFix(): Promise<Fix> {
+  const f = await whereAmI()
+  if (onlyApproximate(f)) throw new Error(PRECISE_HELP)
+  if (f.accuracy > HOME_NEAR_M) throw new Error(`Your location is out by about ${Math.round(f.accuracy)} m. Step outside, then try again.`)
+  return f
+}
+
 /** Straight-line kilometres (haversine) — the floor under any road distance. */
 export function lineKm(a: Point, b: Point): number {
   const rad = (d: number) => (d * Math.PI) / 180
