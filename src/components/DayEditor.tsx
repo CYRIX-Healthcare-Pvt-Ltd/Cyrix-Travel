@@ -151,7 +151,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
     if (gone.length) refresh()
   }
   const removeRide = async (id: string) => {
-    const n = data.bills.filter(b => b.owner_id === id).length
+    const n = data.bills.filter(b => b.owner_kind !== 'report' && b.owner_id === id).length
     if (n && !(await ask.confirm({ title: 'Remove this ride?', body: `Its ${n === 1 ? 'bill comes' : n + ' bills come'} off too.`, yes: 'Remove', danger: true }))) return
     await dropBills([id])
     set({ rides: latest.current.rides.filter(x => x.id !== id) })
@@ -508,7 +508,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
       to Cyrix left "cyrix to cyrix"): offered for removal.
     */
     if (nx.to_lat != null && distanceKm(p, { lat: nx.to_lat, lng: nx.to_lng! }) < 0.15) {
-      const n = data.bills.filter(b => b.owner_id === nx.id).length, at = p.name.split(',')[0]
+      const n = data.bills.filter(b => b.owner_kind !== 'report' && b.owner_id === nx.id).length, at = p.name.split(',')[0]
       if (await ask.confirm({ title: `Remove ride ${i + 2}?`, body: `It now goes from ${at} to ${at}.${n ? ` Its ${n === 1 ? 'bill comes' : n + ' bills come'} off too.` : ''}`, yes: 'Remove', danger: true })) {
         await dropBills([nx.id])
         set({ rides: latest.current.rides.filter(x => x.id !== nx.id) })
@@ -1130,7 +1130,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
                       </p>
                     )}
                     {/* The bill and what it reads, on a line of its own (the user, 18 Oct). */}
-                    {data.bills.some(b => b.owner_id === r.id) && (
+                    {data.bills.some(b => b.owner_kind !== 'report' && b.owner_id === r.id) && (
                       <div className="mt-2 flex flex-wrap items-center gap-2">
                         <BillButton compact part="bills" claimId={c.id} kind="ride" ownerId={r.id} bills={data.bills} editable needed={false} claimed={m.perKm ? undefined : r.fare} onChange={refresh} />
                         {read != null && r.fare != null && !billMatches(read, r.fare) && (

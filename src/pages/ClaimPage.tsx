@@ -509,8 +509,8 @@ function DayCard({ d, data, tripDay, tol, over, onEdit, onMap, onMapDays, onDele
   const restarts = desk ? [] : (data.day_restarts ?? []).filter(s => s.day === d.day)
   // Each line its own raised card (the user, 30 Oct: "it looks very plain", "like each ride 3d? div?"); red while its bill is still needed.
   const tile = ' rounded-lg border px-3 shadow-[0_1px_2px_rgb(15_23_42/0.07),0_3px_8px_-2px_rgb(15_23_42/0.08)]'
-  const mark = (id: string) => tile + (need?.has(id) && !data.bills.some(b => b.owner_id === id) ? ' border-cyrixRed-300 bg-cyrixRed-50' : ' border-ink-200 bg-surface')
-  const lit = (id: string, color: string) => (focus === id && !(need?.has(id) && !data.bills.some(b => b.owner_id === id)) ? { boxShadow: `0 0 0 2px ${color}`, background: color + '14' } : undefined)
+  const mark = (id: string) => tile + (need?.has(id) && !data.bills.some(b => b.owner_kind !== 'report' && b.owner_id === id) ? ' border-cyrixRed-300 bg-cyrixRed-50' : ' border-ink-200 bg-surface')
+  const lit = (id: string, color: string) => (focus === id && !(need?.has(id) && !data.bills.some(b => b.owner_kind !== 'report' && b.owner_id === id)) ? { boxShadow: `0 0 0 2px ${color}`, background: color + '14' } : undefined)
   const changes = (id: string) => (data.adjustments ?? []).filter(a => a.item_id === id)
   // An amount: what was claimed struck through once an approver changed it.
   const amt = (id: string, now: number, tone = 'text-ink-900', place = 'col-start-4') => {
@@ -546,7 +546,7 @@ function DayCard({ d, data, tripDay, tol, over, onEdit, onMap, onMapDays, onDele
   const billCell = `col-span-2 col-start-2 row-start-2 flex items-center justify-end sm:col-span-1 sm:col-start-3 sm:row-start-auto${c.can_edit ? ' sm:justify-start' : ''}`
   const amtAt = 'col-span-2 col-start-2 row-start-1 sm:col-span-1 sm:col-start-4 sm:row-start-auto'
   // Whether a line has a bill to show; without one its pencil moves up into the bill's row.
-  const showsBill = (id: string, needed: boolean) => c.can_edit || needed || data.bills.some(b => b.owner_id === id)
+  const showsBill = (id: string, needed: boolean) => c.can_edit || needed || data.bills.some(b => b.owner_kind !== 'report' && b.owner_id === id)
   const penAt = (r: 2 | 3 = 3) => `col-start-3 ${r === 2 ? 'row-start-2' : 'row-start-3'} ${hasMap ? 'sm:col-start-6' : 'sm:col-start-5'} sm:row-start-auto`
   // The kind and what it is: a chip with the words under it on a phone, the icon and one line on a computer.
   const lead = (Icon: LucideIcon, ink: string, label: string, tone: string, text: string, wide: string) => (
@@ -897,10 +897,10 @@ export function claimObservations(data: ClaimData): Obs[] {
     detail: `${b.mode === 'hotel' ? `Room stay ${b.hotel ?? ''}${b.to ? ', ' + b.to : ''}` : `${b.mode[0].toUpperCase() + b.mode.slice(1)} ${b.from ?? '—'} → ${b.to ?? '—'}`} · ${b.booking_id} · ${money(Number(b.net))}` })
   const billed = new Set(data.bills.map(b => b.owner_id))
   // Bills on a line, none of whose amounts could be read.
-  const unread = (owner: string) => { const mine = data.bills.filter(b => b.owner_id === owner); return !nb(owner) && mine.length > 0 && mine.every(b => b.ocr_amount == null && b.typed_amount == null) }
-  const nb = (owner: string) => data.bills.some(b => b.owner_id === owner && b.not_bill)
+  const unread = (owner: string) => { const mine = data.bills.filter(b => b.owner_kind !== 'report' && b.owner_id === owner); return !nb(owner) && mine.length > 0 && mine.every(b => b.ocr_amount == null && b.typed_amount == null) }
+  const nb = (owner: string) => data.bills.some(b => b.owner_kind !== 'report' && b.owner_id === owner && b.not_bill)
   // The amount the person typed from a line's bill that could not be read (te_0133), said with what was claimed.
-  const keyed = (owner: string) => { const mine = data.bills.filter(b => b.owner_id === owner); return mine.length > 0 && mine.every(b => b.ocr_amount == null) ? mine.map(b => b.typed_amount).filter((x): x is number => x != null).map(Number).pop() ?? null : null }
+  const keyed = (owner: string) => { const mine = data.bills.filter(b => b.owner_kind !== 'report' && b.owner_id === owner); return mine.length > 0 && mine.every(b => b.ocr_amount == null) ? mine.map(b => b.typed_amount).filter((x): x is number => x != null).map(Number).pop() ?? null : null }
   const keyedText = (claimed: number, t: number) => `${billMatches(t, claimed) ? `${money(t)} typed from the bill` : `claimed ${money(claimed)}, ${money(t)} typed from the bill`}, which could not be read — open it and compare`
   // "Photo not possible" this month, on this claim and the person's others (te_0082), against the monthly limit.
   const setup = data.photo_setup
@@ -1002,7 +1002,7 @@ export function claimObservations(data: ClaimData): Obs[] {
         photo, with two hours either way for a photo taken late ("may be he reached there but clicked facility image after
         2hrs"); or it was paid on another date than the ride's (or the night after).
       */
-      const paidAt = m.perKm || !(r.fare ?? 0) ? null : data.bills.filter(b => b.owner_id === r.id && b.paid_at).map(b => b.paid_at as string).pop()
+      const paidAt = m.perKm || !(r.fare ?? 0) ? null : data.bills.filter(b => b.owner_kind !== 'report' && b.owner_id === r.id && b.paid_at).map(b => b.paid_at as string).pop()
       if (paidAt) {
         const i = d.rides.indexOf(r)
         const from = i > 0 ? shots.get(d.rides[i - 1].id)?.photo.shot_at : data.day_starts?.find(s => s.day === d.day)?.at

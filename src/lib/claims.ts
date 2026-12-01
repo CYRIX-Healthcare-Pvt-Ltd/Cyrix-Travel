@@ -1233,7 +1233,7 @@ export function billMatches(amount: number | null | undefined, claimed: number |
 }
 /** The amount read off the last bill of a ride, hotel night or expense that could be read. */
 export function billRead(bills: Bill[], ownerId: string): number | null {
-  const read = bills.filter(b => b.owner_id === ownerId && b.ocr_amount != null && !b.not_bill)
+  const read = bills.filter(b => b.owner_kind !== 'report' && b.owner_id === ownerId && b.ocr_amount != null && !b.not_bill)
   return read.length ? Number(read[read.length - 1].ocr_amount) : null
 }
 /** A mode the grade's policy does not give (a car below MM3, a flight, a taxi…): it needs prior approval. */

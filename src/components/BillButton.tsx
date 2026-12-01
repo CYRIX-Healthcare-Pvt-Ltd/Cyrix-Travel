@@ -78,7 +78,7 @@ export default function BillButton({ claimId, kind, ownerId, bills, needed, edit
   const ask = useAsk()
   const [busy, setBusy] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
-  const mine = bills.filter(b => b.owner_id === ownerId)
+  const mine = bills.filter(b => b.owner_kind !== 'report' && b.owner_id === ownerId)
   const sparked = fills && !mine.length && !busy
   /*
     A bill the reader could not read, on a line with no amount yet: the amount is asked for there and then and fills the
