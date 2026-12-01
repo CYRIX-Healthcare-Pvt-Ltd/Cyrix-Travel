@@ -174,12 +174,15 @@ export interface Ride {
   ticket_no?: string
   /** Aurum service calls: the asset / MPT number and the service report number, kept on the ticket (te_0168). */
   asset_no?: string; service_report?: string
+  /** More tickets on the same ride, each with its own service report (te_0179; the user, 1 Dec). */
+  more?: MoreTicket[]
   /** Home to work or work to home: the daily commute, claiming nothing (te_0085). */
   commute?: boolean
   /** What autos usually cost a km where this one started: nearby rides, or the policy's rate (te_0051). */
   auto_norm?: { per_km: number; n: number; from: 'nearby' | 'policy' } | null
 }
-export interface Ticket { id: string; ticket_no: string; service_report: string | null; place: string | null; asset_no?: string | null }
+export interface Ticket { id: string; ticket_no: string; service_report: string | null; place: string | null; asset_no?: string | null; ride_id?: string | null }
+export interface MoreTicket { id: string; ticket_no: string; asset_no?: string; service_report?: string }
 export interface Hotel {
   id: string; name: string | null; amount: number; occupancy: 'single' | 'double'; metro: boolean
   shared_ecode?: string | null; shared_name?: string | null

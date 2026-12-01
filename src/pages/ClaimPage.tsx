@@ -557,7 +557,7 @@ function DayCard({ d, data, tripDay, tol, over, onEdit, onMap, onMapDays, onDele
     </>
   )
   // A ticket sits under the ride that arrives at its hospital (the user, 17 Oct: "move the ticket under the hospital name").
-  const rideOf = (t: Day['tickets'][number]) => d.rides.find(r => r.id === t.id) ?? (t.place ? d.rides.find(r => (r.to_name ?? '').toLowerCase().includes(t.place!.toLowerCase().split(',')[0].trim())) : undefined)
+  const rideOf = (t: Day['tickets'][number]) => d.rides.find(r => r.id === t.id || r.id === t.ride_id) ?? (t.place ? d.rides.find(r => (r.to_name ?? '').toLowerCase().includes(t.place!.toLowerCase().split(',')[0].trim())) : undefined)
   const loose = d.tickets.filter(t => !rideOf(t))
   return (
     <div className="card space-y-2 p-4">

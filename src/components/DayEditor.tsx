@@ -29,7 +29,7 @@ import { hotelQueries, ticketQueries, type HotelStay, type TicketRoute } from '@
 import { useAuth } from '@/contexts/AuthContext'
 import {
   autoAfterBike, autoOver, DA_KINDS, DA_LOOKS, daKindsFor, isAurum, expenseIcon, expenseKinds, expenseRole, expenseTone, purposeLook, kmWay, autoDa, districtOf, MODES, daFor, hotelLimit, isBreakdown, km, kmCanReach, kmChanged, kmRange, money, monthName, needsBill, newId,
-  rpc, kmOutFromHome, areaOf, billMatches, billRead, companyOf, dayTotal, distanceKm, lookupPlace, outOfPolicy, rideAmount, roadKm, visitedPlaces, type ClaimData, type ReturnLeg, type Day, type DaKind, type ModeCode, type Place, type Ride, shortExtra, roadBand, mapBand, dayExtra, roadWhyPct, setRoadRules } from '@/lib/claims'
+  rpc, kmOutFromHome, areaOf, billMatches, billRead, companyOf, dayTotal, distanceKm, lookupPlace, outOfPolicy, rideAmount, roadKm, visitedPlaces, type ClaimData, type ReturnLeg, type Day, type DaKind, type ModeCode, type MoreTicket, type Place, type Ride, shortExtra, roadBand, mapBand, dayExtra, roadWhyPct, setRoadRules } from '@/lib/claims'
 import { depOn, sameState } from '@/lib/deputation'
 
 /*
@@ -53,7 +53,7 @@ const blankRide = (from?: Place | null, carry?: Pick<Ride, 'purpose' | 'project'
   purpose: carry?.purpose ?? null, project: carry?.project ?? null, ticket_no: '',
 })
 /** A breakdown ride's ticket ID, from the ticket kept under the ride's id (te_0060). */
-const withTickets = (day: Day): Day => ({ ...day, rides: day.rides.map(r => ({ ...r, ticket_no: r.ticket_no ?? day.tickets.find(t => t.id === r.id)?.ticket_no ?? '', asset_no: r.asset_no ?? day.tickets.find(t => t.id === r.id)?.asset_no ?? '', service_report: r.service_report ?? day.tickets.find(t => t.id === r.id)?.service_report ?? '' })) })
+const withTickets = (day: Day): Day => ({ ...day, rides: day.rides.map(r => ({ ...r, ticket_no: r.ticket_no ?? day.tickets.find(t => t.id === r.id)?.ticket_no ?? '', asset_no: r.asset_no ?? day.tickets.find(t => t.id === r.id)?.asset_no ?? '', service_report: r.service_report ?? day.tickets.find(t => t.id === r.id)?.service_report ?? '', more: r.more ?? day.tickets.filter(t => t.ride_id === r.id && t.id !== r.id).map(t => ({ id: t.id, ticket_no: t.ticket_no, asset_no: t.asset_no ?? '', service_report: t.service_report ?? '' })) })) })
 
 /*
   An amount a bill can fill says so (the user, 26 Oct: management wants people to know attaching a bill fills it in):
@@ -694,6 +694,8 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
     if (!r.project) blockers.push({ text: `Choose the call centre of ${n}`, to })
     if (isBreakdown(r.purpose) && !r.ticket_no?.trim()) blockers.push({ text: `Enter the ticket ID of ${n}`, to })
     if (isAurum(rule) && isBreakdown(r.purpose) && (!r.asset_no?.trim() || !r.service_report?.trim())) blockers.push({ text: `Enter the asset / MPT no. and service report no. of ${n}`, to })
+    if (isBreakdown(r.purpose) && (r.more ?? []).some(t => !t.ticket_no.trim())) blockers.push({ text: `Enter the added ticket ID of ${n}, or remove it`, to })
+    if (isAurum(rule) && isBreakdown(r.purpose) && (r.more ?? []).some(t => !t.asset_no?.trim() || !t.service_report?.trim())) blockers.push({ text: `Enter the asset / MPT no. and service report no. of each ticket of ${n}`, to })
     if (isBreakdown(r.purpose) && ticketMismatch(ticketFor(r.ticket_no, r.project), r.project)) blockers.push({ text: `The ticket of ${n} is not a ${r.project} ticket`, to })
     if (roadWhy(r) && !r.route_why?.trim()) blockers.push({ text: `Write why ${n} took the longer road`, to })
     if (REMARKS_NEEDED.has(r.mode) && !r.note?.trim()) blockers.push({ text: `Write the remarks of ${n} (${m.label.toLowerCase()})`, to })
@@ -751,7 +753,11 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
       ...d.rides.filter(r => isBreakdown(r.purpose) && r.ticket_no?.trim()).map(r => ({
         id: r.id, ticket_no: ticketFor(r.ticket_no, r.project), service_report: r.service_report?.trim() || null, asset_no: r.asset_no?.trim() || null, place: (r.to_name ?? '').split(',')[0].trim() || null, district: distOf.get(r.id) ?? null,
       })),
-      ...d.tickets.filter(t => !rideIds.has(t.id)).map(t => { const r = ends.find(x => placeKey(x.to_name) === placeKey(t.place)); return { ...t, district: r ? distOf.get(r.id) ?? null : null } }),
+      // More tickets on a breakdown ride (te_0179): their own id, the ride's id in ride_id.
+      ...d.rides.filter(r => isBreakdown(r.purpose)).flatMap(r => (r.more ?? []).filter(t => t.ticket_no.trim()).map(t => ({
+        id: t.id, ride_id: r.id, ticket_no: ticketFor(t.ticket_no, r.project), service_report: t.service_report?.trim() || null, asset_no: t.asset_no?.trim() || null, place: (r.to_name ?? '').split(',')[0].trim() || null, district: distOf.get(r.id) ?? null,
+      }))),
+      ...d.tickets.filter(t => !rideIds.has(t.id) && !t.ride_id).map(t => { const r = ends.find(x => placeKey(x.to_name) === placeKey(t.place)); return { ...t, district: r ? distOf.get(r.id) ?? null : null } }),
     ]
     // The claim's project, for its sheet: the first ride's call centre.
     const firstProject = d.rides.find(r => r.project)?.project ?? hdr.project
@@ -1034,6 +1040,40 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
                         <input className={`input h-10 w-full text-sm ${r.asset_no?.trim() ? '' : '!border-amber-400'}`} aria-label="Asset / MPT no." placeholder="Asset / MPT no." value={r.asset_no ?? ''} onChange={e => setRide(r.id, { asset_no: e.target.value })} />
                         <input className={`input h-10 w-full text-sm ${r.service_report?.trim() ? '' : '!border-amber-400'}`} aria-label="Service report no." placeholder="Service report no." value={r.service_report ?? ''} onChange={e => setRide(r.id, { service_report: e.target.value })} />
                       </div>
+                    )}
+                    {/* More tickets on the same ride, each with its service report (te_0179; the user, 1 Dec). */}
+                    {isBreakdown(r.purpose) && (r.more ?? []).map((t, k) => {
+                      const setMore = (p: Partial<MoreTicket>) => setRide(r.id, { more: (r.more ?? []).map(x => (x.id === t.id ? { ...x, ...p } : x)) })
+                      return (
+                        <div key={t.id} className="mt-2">
+                          <div className="flex items-center gap-2">
+                            <span className="relative min-w-0 flex-1">
+                              <TicketIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-sky-600" />
+                              <input className={`input h-10 w-full pl-9 pr-10 text-sm ${t.ticket_no.trim() ? '' : '!border-amber-400'}`} aria-label={`Ticket ID ${k + 2}`} placeholder={`Ticket ID ${k + 2}`} value={t.ticket_no} onChange={e => setMore({ ticket_no: e.target.value })}
+                                onBlur={() => { if (t.ticket_no.trim() && ticketFor(t.ticket_no, r.project) !== t.ticket_no) setMore({ ticket_no: ticketFor(t.ticket_no, r.project) }) }} />
+                              <button type="button" className="absolute right-1 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-lg text-ink-500 hover:bg-red-500/10 hover:text-red-600" aria-label={`Remove ticket ${k + 2}`}
+                                onClick={() => setRide(r.id, { more: (r.more ?? []).filter(x => x.id !== t.id) })}>
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            </span>
+                            <ReportButton large claimId={c.id} ticketId={t.id} bills={data.bills} editable={!(TICKET_TEST.has((c.ecode ?? '').toUpperCase()) && BEMP_TICKET.test(t.ticket_no.trim()))} onChange={refresh} />
+                          </div>
+                          {isAurum(rule) && (
+                            <div className="mt-2 grid grid-cols-2 gap-2">
+                              <input className={`input h-10 w-full text-sm ${t.asset_no?.trim() ? '' : '!border-amber-400'}`} aria-label={`Asset / MPT no. ${k + 2}`} placeholder="Asset / MPT no." value={t.asset_no ?? ''} onChange={e => setMore({ asset_no: e.target.value })} />
+                              <input className={`input h-10 w-full text-sm ${t.service_report?.trim() ? '' : '!border-amber-400'}`} aria-label={`Service report no. ${k + 2}`} placeholder="Service report no." value={t.service_report ?? ''} onChange={e => setMore({ service_report: e.target.value })} />
+                            </div>
+                          )}
+                          {TICKET_TEST.has((c.ecode ?? '').toUpperCase()) && <TicketLookup ticket={t.ticket_no} day={d.day} project={r.project} />}
+                        </div>
+                      )
+                    })}
+                    {/* Only once the tickets above are typed (the user, 1 Dec). */}
+                    {isBreakdown(r.purpose) && r.ticket_no?.trim() && (r.more ?? []).every(t => t.ticket_no.trim()) && (
+                      <button type="button" className="mt-2 inline-flex items-center gap-1 text-sm font-semibold text-sky-700 hover:underline"
+                        onClick={() => setRide(r.id, { more: [...(r.more ?? []), { id: newId(), ticket_no: '', asset_no: '', service_report: '' }] })}>
+                        <Plus className="h-4 w-4" />Ticket
+                      </button>
                     )}
                     {/* The ticket found in Cyrix BEMP, its service report attached by itself (test accounts; the user, 10 Nov). */}
                     {isBreakdown(r.purpose) && TICKET_TEST.has((c.ecode ?? '').toUpperCase()) && (
