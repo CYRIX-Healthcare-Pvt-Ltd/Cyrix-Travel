@@ -18,6 +18,8 @@ import { clock, clockOf, deletePhoto, nightOf, flushQueue, lateBy, queued, useMy
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const now = new Date(), today = ymd(now)
 const thisMonth = { from: ymd(new Date(now.getFullYear(), now.getMonth(), 1)), to: today }
+// Last month too (the user, 1 Dec: "in visit photos add last month before custom").
+const lastMonth = { from: ymd(new Date(now.getFullYear(), now.getMonth() - 1, 1)), to: ymd(new Date(now.getFullYear(), now.getMonth(), 0)) }
 /*
   Photos per row, 2 to 5, kept on this phone (the user, 30 Oct: "add photo grid size option also ie 2 per row, 3,4,5").
   From 4 a row the photo carries only its time; a press opens it with the place.
@@ -32,9 +34,10 @@ export default function VisitPhotos() {
   const ask = useAsk()
   const qc = useQueryClient()
   const { data: setup, isLoading: loadingSetup } = useVisitSetup()
-  const [custom, setCustom] = useState(false)
+  const [period, setPeriod] = useState<'this' | 'last' | 'custom'>('this')
+  const custom = period === 'custom'
   const [span, setSpan] = useState({ from: ymd(new Date(now.getFullYear(), now.getMonth() - 1, 1)), to: today })
-  const { from, to } = custom ? (span.from <= span.to ? span : { from: span.to, to: span.from }) : thisMonth
+  const { from, to } = custom ? (span.from <= span.to ? span : { from: span.to, to: span.from }) : period === 'last' ? lastMonth : thisMonth
   const { data, isLoading } = useMyPhotos(from, to)
   const urls = usePhotoUrls((data ?? []).map(p => p.path)).data ?? {}
   // Start my day (te_0104): pressed first each day, then the camera; the day's start is its first tile, drawn.
@@ -121,9 +124,9 @@ export default function VisitPhotos() {
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="inline-flex rounded-xl bg-ink-100 p-1" role="tablist">
-          {([[false, 'This month'], [true, 'Custom']] as const).map(([k, l]) => (
-            <button key={l} type="button" role="tab" aria-selected={custom === k} onClick={() => setCustom(k)}
-              className={`rounded-lg px-3 py-1.5 text-sm font-semibold sm:px-4 ${custom === k ? 'bg-surface text-ink-900 shadow-sm' : 'text-ink-500 hover:text-ink-800'}`}>{l}</button>
+          {([['this', 'This month'], ['last', 'Last month'], ['custom', 'Custom']] as const).map(([k, l]) => (
+            <button key={k} type="button" role="tab" aria-selected={period === k} onClick={() => setPeriod(k)}
+              className={`rounded-lg px-3 py-1.5 text-sm font-semibold sm:px-4 ${period === k ? 'bg-surface text-ink-900 shadow-sm' : 'text-ink-500 hover:text-ink-800'}`}>{l}</button>
           ))}
         </div>
         <div className="inline-flex items-center rounded-xl bg-ink-100 p-1" role="group" aria-label="Photos per row">
@@ -144,7 +147,7 @@ export default function VisitPhotos() {
       )}
 
       {isLoading ? <PageLoader /> : days.length === 0 ? (
-        <div className="card p-6 text-center text-sm text-ink-500">No visit photos {custom ? 'in these dates' : 'this month'}.</div>
+        <div className="card p-6 text-center text-sm text-ink-500">No visit photos {custom ? 'in these dates' : period === 'last' ? 'last month' : 'this month'}.</div>
       ) : days.map(day => {
         // Oldest first, between the start and the end (the user, 4 Nov: "the visit order not correct").
         const list = (data ?? []).filter(p => p.day === day).sort((a, b) => Date.parse(a.shot_at) - Date.parse(b.shot_at)), st = starts.find(s => s.day === day), en = (ends ?? []).find(e => e.day === day)
