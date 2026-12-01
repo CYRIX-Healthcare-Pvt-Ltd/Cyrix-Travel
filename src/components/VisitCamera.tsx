@@ -42,10 +42,14 @@ export default function VisitCamera({ onClose, onDone, forDay }: { forDay?: stri
    * question; a browser that cannot say → straight to the camera.
    */
   const [access, setAccess] = useState<'checking' | 'ask' | 'blocked' | 'ok'>('checking')
+  // Check again pressed while the phone still blocks it: said under the button, not silence (the user, 1 Dec).
+  const [still, setStill] = useState(false)
   const recheck = async () => {
+    setStill(false)
     try {
       const st = await navigator.permissions.query({ name: 'camera' as PermissionName })
       setAccess(st.state === 'granted' ? 'ok' : st.state === 'denied' ? 'blocked' : 'ask')
+      if (st.state === 'denied') setStill(true)
     } catch { setAccess('ok') }
   }
   useEffect(() => {
@@ -169,7 +173,7 @@ export default function VisitCamera({ onClose, onDone, forDay }: { forDay?: stri
         {!live && !err && !camErr && !shot && (access === 'ok' || access === 'checking') && <div className="absolute inset-0 grid place-items-center"><Spinner /></div>}
         {(access === 'blocked' || access === 'ask') && !shot && (
           <div className="absolute inset-0 flex items-end bg-black/50">
-            <div role="dialog" aria-modal="true" className="w-full rounded-t-2xl bg-white p-5 text-ink-900">
+            <div role="dialog" aria-modal="true" className="w-full rounded-t-2xl bg-surface p-5 text-ink-900">
               {access === 'blocked' ? (
                 <>
                   <p className="flex items-center gap-2 text-base font-semibold"><CameraOff className="h-5 w-5 text-cyrixRed-600" /> Camera is off for Travel</p>
@@ -182,6 +186,7 @@ export default function VisitCamera({ onClose, onDone, forDay }: { forDay?: stri
                     ))}
                   </ol>
                   <button type="button" className="mt-4 h-11 w-full rounded-xl bg-emerald-700 text-sm font-semibold text-white" onClick={() => { setLive(false); void recheck().then(() => setAttempt(a => a + 1)) }}>I've allowed it · check again</button>
+                  {still && <p role="alert" className="mt-2 text-xs font-medium text-cyrixRed-600">Still blocked. Do the 3 steps above, then check again</p>}
                   <button type="button" className="mt-2 h-11 w-full rounded-xl border border-ink-200 text-sm font-semibold" onClick={onClose}>Later</button>
                 </>
               ) : (
