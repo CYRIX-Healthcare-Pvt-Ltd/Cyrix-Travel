@@ -425,6 +425,19 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
     }
     return ps
   }, [d.rides])
+  /*
+    The places that decide the DA: where the day went, not where it began (the user, 1 Dec: "if i started from out of
+    dist, but my home n visit is in same location then it is not out of district"). Ride 1's From, a ride home, and a
+    ride back to where the day began are left out; a day of only those keeps every place, as before.
+  */
+  const daStops = useMemo(() => {
+    const first = d.rides.find(r => r.from_lat != null)
+    const begun = first ? { lat: first.from_lat!, lng: first.from_lng! } : null
+    const ps: Place[] = d.rides
+      .filter(r => r.to_lat != null && !(r.purpose && /home/i.test(r.purpose)) && !(begun && distanceKm(begun, { lat: r.to_lat!, lng: r.to_lng! }) <= 1))
+      .map(r => ({ name: '', lat: r.to_lat!, lng: r.to_lng! }))
+    return ps.length ? ps : stops
+  }, [d.rides, stops])
   const stay = !!(d.hotel || d.room_by)
   const stopsKey = stops.map(p => `${p.lat.toFixed(3)},${p.lng.toFixed(3)}`).join('|') + (stay ? '|stay' : '')
   const depKey = dep ? `|dep:${dep.state}:${dep.from_day}:${dep.to_day}` : ''
@@ -433,11 +446,11 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
     if (!stops.length || !homeReady) return
     let live = true
     void (async () => {
-      let k = await autoDa(home, stops, stay), outside: string | null = null
+      let k = await autoDa(home, daStops, stay), outside: string | null = null
       // Inside a deputation, every place in its state gives the deputation DA (the user, 26 Oct: "if the claim is from
       // that state only we can claim in deputation"); one in another state is kept, and the day takes the usual DA.
       if (dep) {
-        for (const p of stops) {
+        for (const p of daStops) {
           const a = await areaOf(p.lat, p.lng)
           if (!sameState(a.state, dep.state)) { outside = [a.district, a.state].filter(Boolean).join(', '); break }
         }
