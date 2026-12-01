@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Navigate, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { Camera, CloudUpload, LayoutGrid, MapPin, Moon, Trash2, X } from 'lucide-react'
+import { Camera, LayoutGrid, MapPin, Moon, Trash2, X } from 'lucide-react'
 import VisitCamera from '@/components/VisitCamera'
 import { EndDayButton, RestartDayButton, StartArt, StartDayButton, startPreview, startTitle, useMyEnds, useMyStarts } from '@/components/StartDay'
 import { openPreview, shortDay, startName, useMyDay, type DayStart } from '@/lib/dayStart'
 import { useAsk } from '@/components/Ask'
 import { Alert, PageLoader } from '@/components/ui'
-import { useAuth } from '@/contexts/AuthContext'
-import { clock, clockOf, deletePhoto, nightOf, flushQueue, lateBy, queued, useMyPhotos, usePhotoUrls, useVisitSetup, type VisitPhoto } from '@/lib/visits'
+import { clock, clockOf, deletePhoto, nightOf, lateBy, useMyPhotos, usePhotoUrls, useVisitSetup, type VisitPhoto } from '@/lib/visits'
 
 /*
   Visit photos (te_0082): a photo of each hospital reached, taken here in the app's camera; a ride for a purpose that
@@ -30,7 +29,6 @@ const COLS_KEY = 'te.photoCols'
 const keptCols = (): Cols => { try { const n = Number(localStorage.getItem(COLS_KEY)); return n in COLS ? (n as Cols) : 2 } catch { return 2 } }
 
 export default function VisitPhotos() {
-  const { employee } = useAuth()
   const ask = useAsk()
   const qc = useQueryClient()
   const { data: setup, isLoading: loadingSetup } = useVisitSetup()
@@ -56,26 +54,12 @@ export default function VisitPhotos() {
   // Today started and not ended: End my day (te_0109). Ended: no more photos today.
   const ended = !!myDay?.end || (ends ?? []).some(e => e.day === today)
   const [note, setNote] = useState<{ kind: 'success' | 'info' | 'error'; text: string } | null>(null)
-  const [waiting, setWaiting] = useState(0)
   const [open, setOpen] = useState<VisitPhoto | null>(null)
   const [cols, setCols] = useState<Cols>(keptCols)
   const pickCols = (n: Cols) => { setCols(n); try { localStorage.setItem(COLS_KEY, String(n)) } catch { /* kept for this visit only */ } }
 
   const refresh = useCallback(() => qc.invalidateQueries({ queryKey: ['te_my_photos'] }), [qc])
-  // What waited for a signal goes when the page opens and whenever the phone comes back online.
-  const flush = useCallback(async () => {
-    if (!employee) return
-    const { sent, refused } = await flushQueue(employee.id)
-    setWaiting((await queued(employee.id)).length)
-    if (sent) { await refresh(); setNote({ kind: 'success', text: sent === 1 ? 'The waiting photo is sent' : `${sent} waiting photos are sent` }) }
-    if (refused.length) setNote({ kind: 'error', text: refused.join('\n') })
-  }, [employee, refresh])
-  useEffect(() => {
-    void flush()
-    const on = () => void flush()
-    window.addEventListener('online', on)
-    return () => window.removeEventListener('online', on)
-  }, [flush])
+  // What waited for a signal is sent by the bar on every page (WaitingPhotos).
 
   if (loadingSetup) return <PageLoader />
   if (!setup?.on) return <Navigate to="/" replace />
@@ -115,12 +99,6 @@ export default function VisitPhotos() {
       )}
       {myDay && !mustStart && ended && !tripDay && <RestartDayButton />}
       {note && <Alert kind={note.kind}>{note.text}</Alert>}
-      {waiting > 0 && (
-        <div className="flex flex-wrap items-center gap-2 rounded-xl bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900 ring-1 ring-amber-200">
-          <CloudUpload className="h-4 w-4" />{waiting === 1 ? '1 photo waiting for signal' : `${waiting} photos waiting for signal`}
-          <button type="button" className="ml-auto text-sm font-semibold underline" onClick={() => void flush()}>Send now</button>
-        </div>
-      )}
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="inline-flex rounded-xl bg-ink-100 p-1" role="tablist">
@@ -221,7 +199,7 @@ export default function VisitPhotos() {
         </div>
       )}
 
-      {camera && <VisitCamera forDay={typeof camera === 'string' ? camera : null} onClose={() => setCamera(false)} onDone={(text, q) => { setCamera(false); setNote({ kind: q ? 'info' : 'success', text }); void refresh(); if (q && employee) void queued(employee.id).then(l => setWaiting(l.length)) }} />}
+      {camera && <VisitCamera forDay={typeof camera === 'string' ? camera : null} onClose={() => setCamera(false)} onDone={(text, q) => { setCamera(false); setNote({ kind: q ? 'info' : 'success', text }); void refresh() }} />}
     </div>
   )
 }

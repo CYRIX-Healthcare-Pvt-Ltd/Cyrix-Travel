@@ -14,6 +14,7 @@ import { TONE_TEXT, type Tone } from '@/lib/tones'
 import { Logo } from '@/components/Logo'
 import ThemeToggle from '@/components/ThemeToggle'
 import Avatar from '@/components/Avatar'
+import WaitingPhotos from '@/components/WaitingPhotos'
 
 /**
  * The frame every Travel Expense screen sits in — KPI's header, part for
@@ -95,6 +96,7 @@ export default function Shell() {
       </header>
 
       <main className="mx-auto max-w-7xl px-4 py-6 pb-28 lg:pb-6">
+        <WaitingPhotos />
         <HomeGate><Outlet /></HomeGate>
       </main>
 
