@@ -192,18 +192,19 @@ const switches: Array<readonly [string, string, number]> = [['claims', 'Claims',
         {(data?.length ?? 0) > 0 && <div className="min-w-0 lg:flex-1">{find.bar()}</div>}
       </div>
       {shown.length > 0 && (
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-[repeat(4,minmax(0,1fr))_auto_auto]">
+        <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2 sm:grid-cols-[repeat(4,minmax(0,1fr))_auto_auto]">
           {strip.map(([l, v, I, tile, dot]) => (
-            <div key={l} className={`flex items-center gap-2.5 rounded-xl px-3 py-2 ring-1 ${tile}`}>
+            // Phones: no figures, the list first (the user, 2 Dec: "in phone dont show that summary").
+            <div key={l} className={`hidden items-center gap-2.5 rounded-xl px-3 py-2 ring-1 sm:flex ${tile}`}>
               <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-full ${dot}`}><I className="h-4 w-4" /></span>
               <div className="min-w-0"><p className="text-xs font-medium text-ink-600">{l}</p><p className="truncate text-base font-semibold tabular-nums text-ink-900">{v}</p></div>
             </div>
           ))}
-          <button type="button" className="btn-lift inline-flex items-center justify-center gap-2 rounded-lg border border-green-600/40 px-3 text-sm font-semibold text-green-700 hover:bg-green-50 col-span-2 h-10 sm:col-span-1 sm:h-auto" onClick={() => void exportApprovals({ file: `Travel approvals - ${TABS.find(([k]) => k === tab)?.[1]}`, heading: `Travel claims · ${TABS.find(([k]) => k === tab)?.[1]}`, rows: shown })}>
+          <button type="button" className="btn-lift inline-flex items-center justify-center gap-2 rounded-lg border border-green-600/40 px-3 text-sm font-semibold text-green-700 hover:bg-green-50 h-10 sm:h-auto" onClick={() => void exportApprovals({ file: `Travel approvals - ${TABS.find(([k]) => k === tab)?.[1]}`, heading: `Travel claims · ${TABS.find(([k]) => k === tab)?.[1]}`, rows: shown })}>
             <FileSpreadsheet className="h-4 w-4" /> Excel
           </button>
           {approvable.length > 0 && (
-            <button type="button" className="btn-primary btn-go col-span-2 sm:col-span-1 sm:h-auto" onClick={() => setApproving(true)}>
+            <button type="button" className="btn-primary btn-go sm:h-auto" onClick={() => setApproving(true)}>
               <CheckCheck className="h-4 w-4" /> Approve all {approvable.length} · {money(approvable.reduce((t, c) => t + Number(c.total), 0))}
             </button>
           )}

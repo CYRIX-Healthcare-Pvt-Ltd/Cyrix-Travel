@@ -131,16 +131,19 @@ export default function ApprovalPerson() {
             <p className="truncate text-xs text-ink-500">{who.cost_centre ?? 'No cost centre'} · {list.length} {list.length === 1 ? 'claim' : 'claims'} {tabName.toLowerCase()}</p>
           </div>
           <span className="text-right text-lg font-semibold text-ink-900">{money(sum('total'))}</span>
-          <button type="button" className="btn-lift inline-flex items-center justify-center gap-2 rounded-lg border border-green-600/40 px-3 text-sm font-semibold text-green-700 hover:bg-green-50 h-10 w-full sm:w-auto" disabled={!list.length}
+          {/* Excel small, Approve all beside it on one line (the user, 2 Dec). */}
+          <div className="flex w-full gap-2 sm:w-auto">
+          <button type="button" className="btn-lift inline-flex items-center justify-center gap-2 rounded-lg border border-green-600/40 px-3 text-sm font-semibold text-green-700 hover:bg-green-50 h-10 shrink-0" disabled={!list.length}
             onClick={() => void exportApprovals({ file: `${who.ecode} ${who.name} - Travel claims ${tabName}`, heading: `${who.name} (${who.ecode}) · Travel claims · ${tabName}`, rows: list, full })}>
             <FileSpreadsheet className="h-4 w-4" /> Excel
           </button>
           {/* At the top, not under a hundred claims (the user, 27 Oct: "why approve all down? what if 100 entries?"). */}
           {managerOnes.length > 0 && (
-            <button type="button" className="btn-primary btn-go w-full sm:w-auto" onClick={() => setApproving(true)}>
+            <button type="button" className="btn-primary btn-go min-w-0 flex-1 sm:flex-none" onClick={() => setApproving(true)}>
               <CheckCheck className="h-4 w-4" /> Approve all {managerOnes.length} · {money(managerOnes.reduce((t, c) => t + Number(c.total), 0))}
             </button>
           )}
+          </div>
           {/* The summary in the same card, small, so the claims start high on the page (the user, 30 Oct: "compact this and move summary up"). */}
           {list.length > 0 && (
             /*
@@ -148,7 +151,8 @@ export default function ApprovalPerson() {
               need, then By purpose and Most visited as two more tiles sharing what is left, long names cut short.
             */
             // Two fixed lines whatever the zoom (the user, 1 Dec: "why zooming out make by purpose up?").
-            <div className="grid w-full gap-1.5 border-t border-ink-100 pt-3">
+            // Phones: no figures, the claims first (the user, 2 Dec: "in phone dont show that summary").
+            <div className="hidden w-full gap-1.5 border-t border-ink-100 pt-3 sm:grid">
             <div className="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap">
               {tiles.map((t, k) => {
                 const I = t.icon, c = TONE[t.tone]
