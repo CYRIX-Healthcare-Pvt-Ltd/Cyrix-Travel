@@ -39,9 +39,9 @@ export default function Shell() {
       deputation"), only while SW Admin has them switched on.
     */
     ...(photos ? [{ to: '/photos', label: 'Visit photos', short: 'Photo', icon: Camera, tone: 'rose' as Tone }] : []),
-    // Home, cost centre, deputation and saved places (te_0075; the user, 26 Oct: "make about changing my place tab to my details", then "ok then my profile").
-    { to: '/profile', label: 'My profile', short: 'Profile', icon: IdCard, tone: 'teal' },
     ...(manages || isAdmin ? [{ to: '/approvals', label: 'Approvals', short: 'Approve', icon: ClipboardCheck, tone: 'green' as Tone, badge: waiting }] : []),
+    // Home, cost centre, deputation and saved places (te_0075; the user, 26 Oct: "make about changing my place tab to my details", then "ok then my profile"); after Approvals (2 Dec).
+    { to: '/profile', label: 'My profile', short: 'Profile', icon: IdCard, tone: 'teal' },
     // The Travel Desk's MakeMyTrip report (te_0042).
     ...(isDesk || isAdmin ? [{ to: '/bookings', label: 'Bookings', short: 'Bookings', icon: Building2, tone: 'sky' as Tone }] : []),
     ...(isAdmin ? [{ to: '/policy', label: 'Travel policy', short: 'Policy', icon: Settings2, tone: 'violet' as Tone }] : []),
