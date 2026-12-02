@@ -2,7 +2,7 @@ import { googleKnown, googleRoutes, googleRoutesOn, keyOf, type KeptRoads, type 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { VehicleSpan } from '@/lib/vehicles'
 import {
-  ArrowLeftRight, Ban, BedDouble, Bike, Briefcase, Building2, Bus, Car, CarTaxiFront, ClipboardCheck, Cog, createLucideIcon, Construction, GraduationCap, Handshake, Hospital, House,
+  ArrowLeftRight, Ban, BedDouble, Bike, Briefcase, Building2, Bus, Car, CarTaxiFront, ClipboardCheck, Cog, createLucideIcon, Construction, Footprints, GraduationCap, Handshake, Hospital, House,
   Map as MapIcon, MapPin, Package, PackageOpen, Plane, Printer, ReceiptIndianRupee, Route, Smartphone, TrainFront, TramFront, Users, Utensils, Wrench, type LucideIcon,
 } from 'lucide-react'
 import type { CSSProperties } from 'react'
@@ -18,7 +18,7 @@ import type { Tone } from './tones'
   and other expenses, each with its bills.
 */
 
-export type ModeCode = 'bike' | 'car' | 'bus' | 'train' | 'metro' | 'auto' | 'taxi' | 'taxi_bike' | 'flight'
+export type ModeCode = 'bike' | 'car' | 'bus' | 'train' | 'metro' | 'auto' | 'taxi' | 'taxi_bike' | 'flight' | 'walk'
 /** A motorbike with its rider, drawn as the icon set draws (it has no motorbike): Rapido, Uber Moto, Ola Bike. */
 const TaxiBike = createLucideIcon('TaxiBike', [
   ['circle', { cx: '5', cy: '17', r: '3', key: 'rear' }],
@@ -53,10 +53,14 @@ export const MODES: Record<ModeCode, { label: string; short?: string; color: str
   taxi:   { label: 'Uber / Taxi · Car', short: 'Taxi · Car', color: '#374151', onDark: '#B8C0CC', bg: '#E5E7EB', fg: '#111827', icon: CarTaxiFront, perKm: false },
   taxi_bike: { label: 'Uber / Taxi · Bike', short: 'Taxi · Bike', color: '#0D9488', onDark: '#2DD4BF', bg: '#CCFBF1', fg: '#134E4A', icon: TaxiBike, perKm: false },
   flight: { label: 'Flight', color: '#92400E', onDark: '#E0A46E', bg: '#FDE7D3', fg: '#7C2D12', icon: Plane, perKm: false },
+  // On foot where no vehicle goes, like Pamba to Sannidhanam (the user, 2 Dec): km by the footpath, ₹0, recorded only.
+  walk:   { label: 'Walk', color: '#65A30D', onDark: '#A3E635', bg: '#ECFCCB', fg: '#365314', icon: Footprints, perKm: false },
 }
 /** A mode's colour for text and icons, its lighter shade on a dark page: with the class "mode-ink" (or "mode-fill" in a drawing). */
 export const inkVars = (m: { color: string; onDark: string }) => ({ '--mc': m.color, '--mcd': m.onDark }) as CSSProperties
-export const MODE_ORDER: ModeCode[] = ['bike', 'car', 'auto', 'bus', 'train', 'metro', 'taxi_bike', 'taxi', 'flight']
+export const MODE_ORDER: ModeCode[] = ['bike', 'car', 'auto', 'bus', 'train', 'metro', 'taxi_bike', 'taxi', 'flight', 'walk']
+/** Walk for the test logins first (the user, 2 Dec). */
+export const walkFor = (test: boolean) => test
 
 export const DA_KINDS = [
   { code: 'none', label: 'No DA' },
@@ -520,7 +524,7 @@ async function railKm(a: Place, b: Place): Promise<{ km: number; line: [number, 
   } catch { return null }
 }
 /** How a mode's km is measured: along the tracks, through the air, or by road. */
-export const kmWay = (mode: ModeCode) => (RAIL_MODES.has(mode) ? 'rail' : mode === 'flight' ? 'air' : 'road')
+export const kmWay = (mode: ModeCode) => (RAIL_MODES.has(mode) ? 'rail' : mode === 'flight' ? 'air' : mode === 'walk' ? 'foot' : 'road')
 /**
  * Km between two places: along the tracks for a train or the metro, the straight line between the airports for a
  * flight, else by road from the free OSRM router on OpenStreetMap (the same as the trip module used). A rail route not
@@ -528,6 +532,16 @@ export const kmWay = (mode: ModeCode) => (RAIL_MODES.has(mode) ? 'rail' : mode =
  */
 export async function roadKm(a: Place, b: Place, mode?: ModeCode | null, opts?: { known?: boolean }): Promise<{ km: number; line: [number, number][]; alts?: RouteAlt[] } | null> {
   if (mode === 'flight') return { km: Math.round(distanceKm(a, b) * 10) / 10, line: [[a.lat, a.lng], [b.lat, b.lng]] }
+  // On foot: the footpaths and steps of the free OpenStreetMap router (a road that ends short of a hill temple does not).
+  if (mode === 'walk') {
+    const key = `foot;${a.lat.toFixed(5)},${a.lng.toFixed(5)};${b.lat.toFixed(5)},${b.lng.toFixed(5)}`
+    const had = roads.get(key)
+    if (had) return had
+    const p = askRouter(`https://routing.openstreetmap.de/routed-foot/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=full&geometries=geojson`, 15_000)
+    roads.set(key, p)
+    void p.then(v => { if (!v) roads.delete(key) })
+    return p
+  }
   if (mode && RAIL_MODES.has(mode)) {
     const rail = await railKm(a, b)
     if (rail) return rail

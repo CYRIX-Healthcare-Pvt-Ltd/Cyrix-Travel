@@ -6,7 +6,7 @@ import { MODES, MODE_ORDER, inkVars, type ModeCode } from '@/lib/claims'
   The ride's mode as one compact dropdown (the user, 17 Oct: "only selected option need color, is it
   better in dropdown?"): the chosen mode in its colour; the list shows every mode with its icon.
 */
-export default function ModePicker({ value, onChange, blocked }: { value: ModeCode; onChange: (m: ModeCode) => void; blocked?: (m: ModeCode) => boolean }) {
+export default function ModePicker({ value, onChange, blocked, hidden }: { value: ModeCode; onChange: (m: ModeCode) => void; blocked?: (m: ModeCode) => boolean; hidden?: (m: ModeCode) => boolean }) {
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -27,7 +27,7 @@ export default function ModePicker({ value, onChange, blocked }: { value: ModeCo
       {blocked?.(value) && <span className="pointer-events-none absolute -right-1.5 -top-1.5 grid h-5 w-5 place-items-center rounded-full bg-cyrixRed-600 text-xs font-bold text-white ring-2 ring-[rgb(var(--surface))]" aria-label="Not in your grade's policy">!</span>}
       {open && (
         <div role="listbox" className="absolute left-0 z-20 mt-1 w-48 overflow-hidden rounded-xl border border-ink-200 bg-surface py-1 shadow-lg">
-          {MODE_ORDER.map(code => {
+          {MODE_ORDER.filter(code => code === value || !hidden?.(code)).map(code => {
             const mm = MODES[code], Ic = mm.icon
             return (
               <button key={code} type="button" role="option" aria-selected={code === value}
