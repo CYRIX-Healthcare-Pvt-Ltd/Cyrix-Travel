@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useSearchParams } from 'react-router-dom'
-import { Briefcase, Building2, House, IdCard, LocateFixed, Map as MapIcon, MapPin, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Briefcase, Building2, House, IdCard, LocateFixed, Map as MapIcon, MapPin, Pencil, Plus, Route, Trash2 } from 'lucide-react'
+import Dialog from '@/components/Dialog'
 import PlacePicker from '@/components/PlacePicker'
 import PlaceMapDialog from '@/components/PlaceMapDialog'
 import Deputations from '@/components/Deputations'
@@ -53,10 +54,20 @@ export default function MyPlaces() {
   const { data: workName } = useQuery({ queryKey: ['place', work?.lat, work?.lng], enabled: !!work, staleTime: Infinity, queryFn: () => placeName(work!) })
   const [markingWork, setMarkingWork] = useState(false)
   const [workOnMap, setWorkOnMap] = useState(false)
+  // Engineers set it by mistake as "where I work today" (E2223, E2472; the user, 2 Dec): a first work location asks
+  // whether they work at an office; one who travels to hospitals is told they need none, in red.
+  const [gate, setGate] = useState<null | 'here' | 'map' | 'field'>(null)
   const setWorkAt = async (at: { lat: number; lng: number }, how: 'here' | 'map', name: string) => {
-    if (!(await ask.confirm({ title: work ? 'Change your work?' : 'Set your work here?', body: name, yes: work ? 'Change work' : 'Set work' }))) return
+    if (!(await ask.confirm({ title: work ? 'Change your office?' : 'Set this place as your office?', body: `${name} · Home to office rides are not paid.`, yes: work ? 'Change office' : 'Set office' }))) return
     const { error: e } = await supabase.rpc('travel_set_work', { p_lat: at.lat, p_lng: at.lng, p_how: how })
     if (e) throw new Error(e.message)
+    await qc.invalidateQueries({ queryKey: ['te_work'] })
+  }
+  const clearWork = async () => {
+    if (!(await ask.confirm({ title: 'Remove your work location?', body: workName ?? undefined, yes: 'Remove' }))) return
+    setFail(null)
+    const { error: e } = await supabase.rpc('travel_clear_work')
+    if (e) { setFail(e.message); return }
     await qc.invalidateQueries({ queryKey: ['te_work'] })
   }
   const markWork = async () => {
@@ -157,11 +168,12 @@ Changes left this month: ${Math.max(changes.limit - changes.used, 0)} of ${chang
           <p className="font-medium text-ink-900">Work</p>
           {work && <p className="truncate text-xs text-ink-500">{workName ?? `${work.lat.toFixed(4)}, ${work.lng.toFixed(4)}`} · since {new Date(work.set_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}{work.how === 'map' ? ' · set on the map' : ''}</p>}
         </div>
+        {work && <button type="button" className="btn-icon text-cyrixRed-600" aria-label="Remove work location" title="Remove" onClick={() => void clearWork()}><Trash2 className="h-4 w-4" /></button>}
         <div className="flex w-full gap-2">
-          <button type="button" className={`${work ? 'btn-secondary' : 'btn-primary'} flex-1`} disabled={markingWork} onClick={() => void markWork()}>
+          <button type="button" className={`${work ? 'btn-secondary' : 'btn-primary'} flex-1`} disabled={markingWork} onClick={() => (work ? void markWork() : setGate('here'))}>
             {markingWork ? <Spinner className="h-4 w-4" /> : <LocateFixed className="h-4 w-4" />} I'm at work
           </button>
-          <button type="button" className="btn-secondary flex-1" onClick={() => setWorkOnMap(true)}><MapIcon className="h-4 w-4" /> On the map</button>
+          <button type="button" className="btn-secondary flex-1" onClick={() => (work ? setWorkOnMap(true) : setGate('map'))}><MapIcon className="h-4 w-4" /> On the map</button>
         </div>
       </div>
       <div className="card flex min-w-0 items-start gap-3 px-4 py-3">
@@ -201,6 +213,32 @@ Changes left this month: ${Math.max(changes.limit - changes.used, 0)} of ${chang
             try { await rpc('te_save_place', { p_id: null, p_name: name || p.name.split(',')[0], p_lat: p.lat, p_lng: p.lng }); await refresh() } catch (e) { setFail((e as Error).message) }
           }}
           onClose={() => setAdding(false)} />
+      )}
+      {gate && (
+        <Dialog bare title="Where do you work each day?" onClose={() => setGate(null)}>
+          {gate === 'field' ? (
+            <div className="text-center">
+              <span className="mx-auto mb-3 grid h-12 w-12 place-items-center rounded-full bg-cyrixRed-50 text-cyrixRed-600"><Route className="h-6 w-6" /></span>
+              <h2 className="text-lg font-semibold text-cyrixRed-700">You don't need a work location</h2>
+              <p className="mt-1 text-sm text-ink-600">Start your day from home.</p>
+              <button type="button" className="btn-primary mt-5 w-full" onClick={() => setGate(null)}>OK</button>
+            </div>
+          ) : (
+            <>
+              <h2 className="mb-4 text-center text-lg font-semibold text-ink-900">Where do you work each day?</h2>
+              <button type="button" className="btn-press mb-3 flex w-full items-center gap-3 rounded-2xl border-2 border-indigo-300 bg-indigo-50/60 px-4 py-3 text-left transition-colors hover:border-indigo-500 hover:bg-indigo-100/70 dark:bg-indigo-500/10 dark:hover:bg-indigo-500/20"
+                onClick={() => { const g = gate; setGate(null); if (g === 'map') setWorkOnMap(true); else void markWork() }}>
+                <Building2 className="h-5 w-5 shrink-0 text-indigo-600" />
+                <span><b className="block text-ink-900">At an office</b><span className="text-xs text-ink-500">HO team or project office</span></span>
+              </button>
+              <button type="button" className="btn-press flex w-full items-center gap-3 rounded-2xl border-2 border-cyrixRed-300 bg-cyrixRed-50/40 px-4 py-3 text-left transition-colors hover:border-cyrixRed-500 hover:bg-cyrixRed-100/60"
+                onClick={() => setGate('field')}>
+                <Route className="h-5 w-5 shrink-0 text-cyrixRed-600" />
+                <span><b className="block text-ink-900">I travel to hospitals</b><span className="text-xs text-ink-500">Field engineer</span></span>
+              </button>
+            </>
+          )}
+        </Dialog>
       )}
       {workOnMap && (
         <PlacePicker title="Your work" start={work ? { name: workName ?? 'Work', lat: work.lat, lng: work.lng } : null} quick={[]} plain yes={work ? 'Move work here' : 'Set as work'}
