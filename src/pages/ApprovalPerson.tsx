@@ -204,7 +204,51 @@ export default function ApprovalPerson() {
 
         {/* One line a claim, as in the Excel, with its own Approve at the end (the user, 29 Oct). */}
         {list.length === 0 ? <div className="card p-6 text-center text-sm text-ink-500">Nothing {tabName.toLowerCase()} for {who.name.split(' ')[0]}.</div> : (
-          <div className="card overflow-x-auto">
+          <>
+          {/* Phones: one card a claim instead of the wide table (the user, 2 Dec). */}
+          <div className="space-y-2 sm:hidden">
+            {list.map(c => {
+              const s = STATUS[c.status] ?? STATUS.draft
+              const found = issues[c.id] ?? [], bad = found.some(i => i.level === 'approve'), I = bad ? ShieldAlert : TriangleAlert
+              const mine = c.waiting && !c.asks && ['with_manager', 'with_coordinator', 'with_desk'].includes(c.status)
+              const other = Number(c.other ?? 0) + Number(c.hotel ?? 0)
+              const parts = [Number(c.travel) > 0 && `Travel ${money(c.travel)}`, Number(c.da) > 0 && `DA ${money(c.da)}`, other > 0 && `Other ${money(other)}`].filter(Boolean).join(' · ')
+              const tags = (away?.[c.id] || (tab === 'waiting' && found.length > 0)) as boolean
+              return (
+                <div key={c.id} role="link" tabIndex={0} className="card cursor-pointer p-3"
+                  onClick={() => go(`/claim/${c.id}`)} onKeyDown={e => { if (e.key === 'Enter') go(`/claim/${c.id}`) }}>
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="min-w-0 truncate"><b className="font-semibold text-ink-900">{c.number}</b> <span className="text-xs text-ink-500">{claimName(c.month, c.part)}</span></span>
+                    <b className="shrink-0 font-semibold tabular-nums text-ink-900">{money(c.total)}</b>
+                  </div>
+                  <div className="mt-0.5 text-xs text-ink-600">{dayRange(c.first_day, c.last_day)}{c.km > 0 && ` · ${km(c.km)}`}</div>
+                  {parts && <div className="text-xs text-ink-600">{parts}</div>}
+                  {(tags || mine || c.asks || tab !== 'waiting') && (
+                    <div className="mt-2 flex items-center justify-between gap-2">
+                      <span className="flex flex-wrap items-center gap-1.5">
+                        {away?.[c.id] ? <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800"><TriangleAlert className="h-3.5 w-3.5" />{away[c.id]} {away[c.id] === 1 ? 'day' : 'days'} away</span> : null}
+                        {tab !== 'waiting' ? <span className={`badge ${s.tone}`}>{s.label}</span> : found.length > 0 && (
+                          <button type="button" onClick={e => { e.stopPropagation(); void ask.alert(`${c.number ?? ''} · ${bad ? 'Out of policy' : 'To check'}`, found.map(i => i.title).join('\n'), bad ? 'warn' : 'info') }}
+                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${bad ? 'bg-cyrixRed-100 text-cyrixRed-700' : 'bg-ink-100 text-ink-700 ring-1 ring-ink-200'}`}>
+                            <I className={`h-3.5 w-3.5 ${bad ? '' : 'text-amber-600'}`} />{found.length}
+                          </button>
+                        )}
+                      </span>
+                      <span className="shrink-0">
+                        {c.asks && <span className="badge bg-orange-100 text-orange-900">{c.asks === 'edit' ? 'Asks to edit' : 'Asks to delete'}</span>}
+                        {mine && (
+                          <button type="button" className="btn-primary btn-go !px-3 !py-1.5 text-xs" disabled={act.isPending} onClick={e => { e.stopPropagation(); void approveOne(c, found.map(i => i.title)) }}>
+                            <Check className="h-3.5 w-3.5" /> Approve
+                          </button>
+                        )}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+          <div className="card hidden overflow-x-auto sm:block">
             <table className="w-full min-w-[46rem] text-sm">
               <thead>
                 <tr className="whitespace-nowrap border-b border-ink-100 bg-ink-50 text-left text-[11px] font-semibold uppercase tracking-wide text-ink-500">
@@ -252,6 +296,7 @@ export default function ApprovalPerson() {
               </tbody>
             </table>
           </div>
+          </>
         )}
         {fail && <p ref={failRef} className="rounded-lg bg-cyrixRed-50 px-3 py-2 text-xs text-cyrixRed-700 ring-1 ring-cyrixRed-200">{fail}</p>}
 
