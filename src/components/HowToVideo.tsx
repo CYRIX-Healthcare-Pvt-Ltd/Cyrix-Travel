@@ -1,10 +1,10 @@
 import { useState } from 'react'
 
 /* My profile → How to claim (the user, 2 Dec 2026): the Travel Expense cartoon, one per language. */
-const LANGS = [['ml', 'മലയാളം'], ['hi', 'हिन्दी'], ['te', 'తెలుగు']] as const
+const LANGS = [['en', 'English'], ['ml', 'മലയാളം'], ['hi', 'हिन्दी'], ['te', 'తెలుగు']] as const
 
 export default function HowToVideo() {
-  const [lang, setLang] = useState<(typeof LANGS)[number][0]>('ml')
+  const [lang, setLang] = useState<(typeof LANGS)[number][0]>('en')
   return (
     <div className="space-y-3">
       <div className="flex gap-2">
