@@ -52,10 +52,11 @@ export const monthLong = (iso: string) => new Date(iso.slice(0, 7) + '-01T00:00:
 export default function Budget({ title, lines }: { title: string; lines: BudgetLine[] }) {
   if (!lines.length) return null
   return (
-    <div className="card px-3 py-2.5 sm:p-4">
-      <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-ink-500">{title}</p>
+    // Phones: one thin line, "Left in Dec" then what is left, no bars (the user, 2 Dec).
+    <div className="card flex items-center gap-3 px-3 py-2 sm:block sm:p-4">
+      <p className="shrink-0 text-xs text-ink-500 max-sm:hidden sm:mb-1.5 sm:text-[11px] sm:font-semibold sm:uppercase sm:tracking-wide">{title}</p>
       {/* One row, a column each (the user, 20 Nov: "it is using more space in mobile", A): icon, what is left, a thin bar. */}
-      <div className="grid gap-x-3 [grid-template-columns:repeat(var(--n),minmax(0,1fr))] sm:gap-x-6" style={{ '--n': lines.length } as CSSProperties}>
+      <div className="grid min-w-0 flex-1 gap-x-3 [grid-template-columns:repeat(var(--n),minmax(0,1fr))] sm:gap-x-6" style={{ '--n': lines.length } as CSSProperties}>
         {lines.map(l => <Meter key={l.key} l={l} />)}
       </div>
     </div>
@@ -70,12 +71,12 @@ function Meter({ l }: { l: BudgetLine }) {
   const I = l.icon
   return (
     <div className="min-w-0" title={`${l.label}: ${fmt(l.used)} of ${fmt(l.limit)} used`} aria-label={`${l.label} ${state === 'over' ? 'over by ' + fmt(-left) : fmt(left) + ' left'}`}>
-      <span className={`flex min-w-0 items-center gap-1 text-sm font-semibold ${state === 'over' ? 'text-cyrixRed-700' : state === 'near' ? 'text-amber-800' : 'text-ink-900'}`}>
+      <span className={`flex min-w-0 items-center gap-1 text-[13px] font-semibold sm:text-sm ${state === 'over' ? 'text-cyrixRed-700' : state === 'near' ? 'text-amber-800' : 'text-ink-900'}`}>
         <I className="h-4 w-4 shrink-0" style={{ color: l.color }} />
         <span className="truncate">{state === 'over' ? <>−{fmt(-left)}</> : fmt(left)}</span>
         {state === 'over' ? <TriangleAlert className="h-3.5 w-3.5 shrink-0" /> : state === 'near' && <CircleAlert className="h-3.5 w-3.5 shrink-0" />}
       </span>
-      <div className="mt-1 h-1 overflow-hidden rounded-full" style={{ background: l.color + '33' }}>
+      <div className="mt-1 hidden h-1 overflow-hidden rounded-full sm:block" style={{ background: l.color + '33' }}>
         <div className="h-full rounded-full" style={{ width: `${Math.min(100, pct * 100)}%`, minWidth: l.used > 0 ? 3 : 0, background: l.color }} />
       </div>
     </div>

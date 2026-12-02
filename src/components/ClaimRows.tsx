@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from 'react'
-import { CalendarDays, MapPin, Search, X } from 'lucide-react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { CalendarDays, ListFilter, MapPin, Search, X } from 'lucide-react'
 import { monthLong } from '@/components/Budget'
 import Dialog from '@/components/Dialog'
 import MonthCalendar from '@/components/MonthCalendar'
@@ -40,6 +40,14 @@ export function useClaimFilter(key: string) {
   const [period, setPeriod] = useState<Period>(() => { const p = kept<string>(`${key}.period`, 'all'); return PERIODS.some(([k]) => k === p) ? (p as Period) : 'all' })
   const [custom, setCustom] = useState<[string, string]>(() => kept<[string, string]>(`${key}.dates`, [firstOf(0), todayIso()]))
   const [choosing, setChoosing] = useState<0 | 1 | null>(null)
+  const [open, setOpen] = useState(false)
+  // A press anywhere outside the filter closes it (the user, 2 Dec); not while a calendar is open.
+  useEffect(() => {
+    if (!open || choosing !== null) return
+    const shut = (e: PointerEvent) => { if (!(e.target as Element)?.closest?.('[data-filter]')) setOpen(false) }
+    document.addEventListener('pointerdown', shut)
+    return () => document.removeEventListener('pointerdown', shut)
+  }, [open, choosing])
   const [from, to] = period === 'all' ? [null, null] : period === 'this' ? [firstOf(0), todayIso()] : custom[0] <= custom[1] ? custom : [custom[1], custom[0]]
   const pick = (p: Period) => { setPeriod(p); keep(`${key}.period`, p) }
   const setRange = (next: [string, string]) => { setCustom(next); keep(`${key}.dates`, next) }
@@ -48,12 +56,32 @@ export function useClaimFilter(key: string) {
   const test = (c: Findable) => matches(c, q) && (!from || (!!c.first_day && c.first_day <= to! && (c.last_day ?? c.first_day) >= from))
   const empty = q.trim() ? `No claim has “${q.trim()}”${from ? ' in these days' : ''}.` : 'No claim in these days.'
   const label = period === 'all' ? 'All time' : period === 'this' ? new Date().toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }) : `${dayLong(from!)} – ${dayLong(to!)}`
+  const count = (q.trim() ? 1 : 0) + (period !== 'all' ? 1 : 0)
+  const clear = () => { setQ(''); pick('all') }
+  /* Phones and tablets: one Filter button opens the search and days; red with a count while on (the user, 2 Dec). */
+  const toggle = (cls = '') => (
+    <button type="button" data-filter onClick={() => setOpen(o => !o)} aria-expanded={open}
+      className={`btn-lift inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-semibold lg:hidden ${count ? 'bg-cyrixRed-600 text-white' : 'border border-ink-200 text-ink-700 hover:bg-ink-100'} ${cls}`}>
+      <ListFilter className="h-4 w-4" /> Filter{count ? ` · ${count}` : ''}
+    </button>
+  )
   const bar = (end?: ReactNode) => (
     <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
-      <div className="relative min-w-0 lg:flex-1">
+      {end !== undefined && <div className="flex gap-2 lg:hidden">{toggle('flex-1')}{end}</div>}
+      {count > 0 && !open && (
+        <div className="flex items-center justify-between gap-2 rounded-lg bg-cyrixRed-50 px-3 py-1.5 text-xs text-cyrixRed-700 ring-1 ring-cyrixRed-200 lg:hidden">
+          <span className="min-w-0 truncate">{[period !== 'all' && label, q.trim() && `“${q.trim()}”`].filter(Boolean).join(' · ')}</span>
+          <button type="button" onClick={clear} className="inline-flex shrink-0 items-center gap-1 font-semibold"><X className="h-3.5 w-3.5" /> Clear</button>
+        </div>
+      )}
+      <div data-filter className={`${open ? 'flex' : 'hidden'} flex-col gap-2 lg:flex lg:min-w-0 lg:flex-1 lg:flex-row lg:items-center`}>
+      <div className="flex min-w-0 gap-2 lg:flex-1">
+      <div className="relative min-w-0 flex-1">
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
         <input className="input pl-9 pr-9" type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Search place, ticket, claim no" aria-label="Search claims" />
         {q && <button type="button" className="absolute right-2 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-md text-ink-500 hover:bg-ink-100" aria-label="Clear the search" onClick={() => setQ('')}><X className="h-4 w-4" /></button>}
+      </div>
+      <span className="hidden lg:contents">{end}</span>
       </div>
       <div className="grid w-full grid-cols-3 overflow-hidden rounded-lg border border-ink-200 lg:w-auto">
         {PERIODS.map(([k, l]) => (
@@ -73,6 +101,7 @@ export function useClaimFilter(key: string) {
           ))}
         </div>
       )}
+      </div>
       {choosing !== null && (
         <Dialog title={choosing === 0 ? 'From' : 'To'} icon={<CalendarDays className="h-5 w-5 text-sky-600" />} onClose={() => setChoosing(null)}>
           <div className="mt-3">
@@ -81,10 +110,9 @@ export function useClaimFilter(key: string) {
           </div>
         </Dialog>
       )}
-      {end}
     </div>
   )
-  return { test, bar, empty, label, active: !!q.trim() || !!from }
+  return { test, bar, toggle, count, empty, label, active: !!q.trim() || !!from }
 }
 
 /*

@@ -816,13 +816,17 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
     <div className="mx-auto max-w-4xl space-y-4 pb-24">
       <div>
         <div className="flex items-center justify-between gap-3">
-          <button type="button" onClick={onClose} className="inline-flex items-center gap-1 text-sm text-ink-500 hover:text-ink-800"><ArrowLeft className="h-4 w-4" /> {c.number ? `Back to ${c.number}` : `Back to the ${monthName(c.month)} claim`}</button>
-          <span className="flex items-center gap-4">
-            {changed && <button type="button" disabled={busy} onClick={() => void undo()} className="inline-flex items-center gap-1 text-sm font-medium text-ink-600 hover:underline"><RotateCcw className="h-4 w-4" /> Undo changes</button>}
-            {c.status === 'draft' && <button type="button" disabled={busy} onClick={() => void discard()} className="inline-flex items-center gap-1 text-sm font-medium text-cyrixRed-700 hover:underline"><Trash2 className="h-4 w-4" /> Discard draft</button>}
+          {/* Phones: icons only, title in the same row (the user, 2 Dec). */}
+          <span className="flex min-w-0 items-center gap-2">
+            <button type="button" onClick={onClose} aria-label="Back" className="-ml-1 inline-flex shrink-0 items-center gap-1 p-1 text-sm text-ink-500 hover:text-ink-800 sm:ml-0 sm:p-0"><ArrowLeft className="h-5 w-5 sm:h-4 sm:w-4" /><span className="hidden sm:inline">{c.number ? `Back to ${c.number}` : `Back to the ${monthName(c.month)} claim`}</span></button>
+            <h1 className="truncate text-xl font-semibold text-ink-900 sm:hidden">{saved ? 'Edit claim' : 'Add a claim'}</h1>
+          </span>
+          <span className="flex shrink-0 items-center gap-2 sm:gap-4">
+            {changed && <button type="button" disabled={busy} onClick={() => void undo()} aria-label="Undo changes" title="Undo changes" className="inline-flex items-center gap-1 rounded-full p-2 text-sm font-medium text-ink-600 ring-1 ring-ink-200 hover:underline sm:rounded-none sm:p-0 sm:ring-0"><RotateCcw className="h-4 w-4" /><span className="hidden sm:inline">Undo changes</span></button>}
+            {c.status === 'draft' && <button type="button" disabled={busy} onClick={() => void discard()} aria-label="Discard draft" title="Discard draft" className="inline-flex items-center gap-1 rounded-full p-2 text-sm font-medium text-cyrixRed-700 ring-1 ring-cyrixRed-200 hover:underline sm:rounded-none sm:p-0 sm:ring-0"><Trash2 className="h-4 w-4" /><span className="hidden sm:inline">Discard draft</span></button>}
           </span>
         </div>
-        <h1 className="mt-2 text-xl font-semibold text-ink-900">{saved ? 'Edit claim' : 'Add a claim'}</h1>
+        <h1 className="mt-2 hidden text-xl font-semibold text-ink-900 sm:block">{saved ? 'Edit claim' : 'Add a claim'}</h1>
       </div>
       <Budget title={`Left in ${monthLong(c.month)}`} lines={budget} />
       <div className="card">
