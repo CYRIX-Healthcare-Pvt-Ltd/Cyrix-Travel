@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { BadgeCheck, BarChart3, BedDouble, CalendarDays, ChevronRight, CornerUpLeft, HandCoins, Hourglass, Navigation, ReceiptText, Wallet } from 'lucide-react'
 import Budget, { advanceLine, budgetLines, monthLong } from '@/components/Budget'
 import AddClaim from '@/components/AddClaim'
+import HowToBanner from '@/components/HowToBanner'
 import Patterns from '@/components/Patterns'
 import Dialog from '@/components/Dialog'
 import MonthCalendar from '@/components/MonthCalendar'
@@ -75,6 +76,7 @@ export default function Summary() {
         <h1 className="flex items-center gap-2 text-xl font-semibold text-ink-900"><BarChart3 className="h-5 w-5 text-sky-600" /> Summary</h1>
         <AddClaim />
       </div>
+      <HowToBanner />
       <div className="flex flex-wrap items-center gap-2">
         <div className="grid w-full grid-cols-3 overflow-hidden rounded-lg border border-ink-200 sm:w-auto">
           {PERIODS.map(([k, l]) => (

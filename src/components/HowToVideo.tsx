@@ -1,7 +1,7 @@
 import { useState } from 'react'
 
 /* My profile → How to claim (the user, 2 Dec 2026): the Travel Expense cartoon, one per language. */
-const LANGS = [['ml', 'മലയാളം'], ['hi', 'हिन्दी']] as const
+const LANGS = [['ml', 'മലയാളം'], ['hi', 'हिन्दी'], ['te', 'తెలుగు']] as const
 
 export default function HowToVideo() {
   const [lang, setLang] = useState<(typeof LANGS)[number][0]>('ml')
