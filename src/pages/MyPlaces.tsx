@@ -155,7 +155,7 @@ Changes left this month: ${Math.max(changes.limit - changes.used, 0)} of ${chang
       {/* Home and cost centre side by side from a tablet (the user, 26 Oct: "in desktop can we make home, cost center
           and deputation in same row?"). */}
       {/* One column on a phone that cannot grow past the screen: Safari widened it to the whole address and the cards ran off the right (the user, 30 Oct, iPhone). */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
       <div className="card flex min-w-0 flex-wrap content-start items-center gap-3 px-4 py-3">
         <span className={`${TILE} bg-emerald-100 text-emerald-700`}><House className="h-5 w-5" /></span>
         <div className="min-w-0 flex-1">
