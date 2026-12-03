@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '@/contexts/AuthContext'
 import { rpc } from '@/lib/claims'
-import { isTestLogin } from '@/lib/routeShots'
 
 /*
   My km vs map (te_0191; the user, 3 Dec: "my idea is to bring km % down"): the engineer's own bike and car km over the
@@ -18,8 +17,8 @@ const LOOK = {
 
 export default function MyKmCard() {
   const { employee } = useAuth()
-  // Test logins, and anyone on localhost to try it (the user, 3 Dec).
-  const on = isTestLogin(employee?.ecode) || location.hostname === 'localhost'
+  // Everybody since 4 Dec (the user: "open km card for everybody").
+  const on = !!employee
   const { data } = useQuery({ queryKey: ['te_my_km_vs_map'], enabled: on, queryFn: () => rpc<KmVs>('te_my_km_vs_map') })
   // The ring fills once on arrival, then stays (no loop); the number counts up with it.
   const [shown, setShown] = useState(0)
