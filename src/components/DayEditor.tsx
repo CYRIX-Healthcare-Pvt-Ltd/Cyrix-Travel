@@ -814,6 +814,8 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
   })()
   return (
     <div className="mx-auto max-w-4xl space-y-4 pb-24">
+      {/* The day stays in sight while scrolling, the ride on screen beside it (the user, 3 Dec). */}
+      {d.day && <DayBar day={d.day} rides={d.rides.map(x => x.id)} />}
       <div>
         <div className="flex items-center justify-between gap-3">
           {/* Phones: icons only, title in the same row (the user, 2 Dec). */}
@@ -910,7 +912,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
                 return (
                   // A soft line and tint in its mode's colour (the user, 17 Oct: "not this much color, like neon").
                   // "Ride 1" and the bin sit on the card's top border, so the places get the full width (the user, 18 Nov: B).
-                  <div key={r.id} id={'ride-' + r.id} className={`relative scroll-mt-24 rounded-xl border p-3 pt-4 transition-shadow ride-edge ${i === 0 ? 'mt-4' : '!mt-6'}`} style={{ '--rc': m.color } as CSSProperties}>
+                  <div key={r.id} id={'ride-' + r.id} className={`relative scroll-mt-32 rounded-xl border p-3 pt-4 transition-shadow ride-edge ${i === 0 ? 'mt-4' : '!mt-6'}`} style={{ '--rc': m.color } as CSSProperties}>
                     <span className="absolute -top-2.5 left-3 bg-surface px-1.5 text-sm font-semibold leading-5" style={{ color: m.color }}>Ride {i + 1}</span>
                     <button type="button" className="absolute -top-3.5 right-3 grid h-7 w-7 place-items-center rounded-full border border-ink-200 bg-surface text-ink-400 transition-colors duration-150 hover:border-cyrixRed-200 hover:bg-cyrixRed-50 hover:text-cyrixRed-700 focus-visible:border-cyrixRed-200 focus-visible:text-cyrixRed-700 active:scale-95" aria-label="Remove ride" onClick={() => void removeRide(r.id)}><Trash2 className="h-3.5 w-3.5" /></button>
                     <div className="space-y-1.5">{placeBtn('from', r.from_name)}
@@ -1432,6 +1434,35 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
           onClose={() => { if (undoEnd && undoEnd.id === picking.ride) setRide(undoEnd.id, undoEnd); setUndoEnd(null); setPicking(null) }}
         />
       )}
+    </div>
+  )
+}
+
+/** A slim bar under the header, the Day total's colours: the day, and which ride is on screen. */
+function DayBar({ day, rides }: { day: string; rides: string[] }) {
+  const [at, setAt] = useState(0)
+  // Only once the page has scrolled past the date (the user, 3 Dec: at the top it repeated the date).
+  const [shown, setShown] = useState(false)
+  const key = rides.join(',')
+  useEffect(() => {
+    const look = () => {
+      let n = 0
+      rides.forEach((id, i) => { const el = document.getElementById('ride-' + id); if (el && el.getBoundingClientRect().top < window.innerHeight * 0.45) n = i })
+      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4) rides.forEach((id, i) => { const el = document.getElementById('ride-' + id); if (el && el.getBoundingClientRect().top < window.innerHeight && i > n) n = i })
+      setAt(n)
+      setShown(window.scrollY > 220)
+    }
+    look()
+    window.addEventListener('scroll', look, { passive: true })
+    return () => window.removeEventListener('scroll', look)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key])
+  const label = new Date(day + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+  return (
+    <div aria-hidden={!shown} className={`sticky top-[3.75rem] z-20 !mt-0 -mb-[2.4rem] flex h-[2.4rem] items-center transition-opacity duration-150 ${shown ? 'opacity-100' : 'pointer-events-none opacity-0'} gap-2 rounded-xl border border-white/20 bg-surface/50 px-3 text-sm text-ink-900 shadow-md shadow-black/10 ring-1 ring-ink-900/5 backdrop-blur-xl backdrop-saturate-150 sm:top-[4.25rem]`}>
+      <CalendarDays className="h-4 w-4 shrink-0" />
+      <b className="font-semibold">{label}</b>
+      {rides.length > 1 && <span className="ml-auto text-xs text-ink-500">Ride {at + 1} of {rides.length}</span>}
     </div>
   )
 }
