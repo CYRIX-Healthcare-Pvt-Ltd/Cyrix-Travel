@@ -18,6 +18,7 @@ import BillButton from '@/components/BillButton'
 import ReportButton from '@/components/ReportButton'
 import TicketLookup, { TICKET_TEST, BEMP_TICKET, ticketFor, ticketMismatch } from '@/components/TicketLookup'
 import ModePicker from '@/components/ModePicker'
+import { WithLine, WithPicker, useWithCheck } from '@/components/WithColleague'
 import PickList from '@/components/PickList'
 import { useAsk } from '@/components/Ask'
 import Dialog from '@/components/Dialog'
@@ -328,7 +329,8 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
   // Another way of measuring (road, rail, air): the old km goes at once, so a bike never shows the track's km while the road's is fetched.
   const setMode = (id: string, mode: Ride['mode']) =>
     setD(x => ({ ...x, rides: x.rides.map(r => (r.id !== id ? r : { ...r, mode, ...(kmWay(mode) !== kmWay(r.mode) ? { map_km: null } : {}) })) }))
-  const refresh = () => void qc.invalidateQueries({ queryKey: ['te_claim', c.id] })
+  const refresh = () => { void qc.invalidateQueries({ queryKey: ['te_claim', c.id] }); void qc.invalidateQueries({ queryKey: ['te_with_check', c.id] }) }
+  const withCheck = useWithCheck(c.id)
   const firstDay = c.month.slice(0, 8) + '01'
   const monthEnd = new Date(new Date(c.month + 'T00:00:00').getFullYear(), new Date(c.month + 'T00:00:00').getMonth() + 1, 0).toLocaleDateString('en-CA')
   // Never a future date (the user, 17 Oct).
@@ -689,7 +691,8 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
     // The band itself is not shown, or everyone types its top (the user, 26 Oct: "dont show them this").
     else if (m.perKm && kmOff(r) && lockedKm(r) == null) blockers.push({ text: googleBand(r) ? `The km of ${n} must be ${km(kmBand(r)!.lo)} to ${km(kmBand(r)!.hi)}` : `The km of ${n} does not match the map (${km(r.map_km)})`, to })
     else if (shotOn && !roadsExtra && needsShot(r, shotBand(data.policy)) && !shotOk(shotOf(r), r)) blockers.push({ text: `Add the Google Maps screenshot of ${n}`, to })
-    if (!m.perKm && r.mode !== 'walk' && r.fare == null) blockers.push({ text: `Type the fare of ${n}`, to })
+    if (!m.perKm && r.mode !== 'walk' && r.mode !== 'with' && r.fare == null) blockers.push({ text: `Type the fare of ${n}`, to })
+    if (r.mode === 'with' && !r.with_id) blockers.push({ text: `Choose the colleague of ${n}`, to })
     if (!r.purpose) blockers.push({ text: `Choose the purpose of ${n}`, to })
     if (!r.project) blockers.push({ text: `Choose the call centre of ${n}`, to })
     if (isBreakdown(r.purpose) && !r.ticket_no?.trim()) blockers.push({ text: `Enter the ticket ID of ${n}`, to })
@@ -940,7 +943,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
                         )
                       })()}</div>
                     <div className="mt-2.5 flex flex-wrap items-center gap-x-1.5 gap-y-2 sm:gap-x-2">
-                      <ModePicker value={r.mode} onChange={code => setMode(r.id, code)} blocked={code => outOfPolicy(code, rule, data.vehicles, d.day ?? undefined)} hidden={code => code === 'walk' && !walkFor(isTestLogin(c.ecode))} />
+                      <ModePicker value={r.mode} onChange={code => setMode(r.id, code)} blocked={code => outOfPolicy(code, rule, data.vehicles, d.day ?? undefined)} hidden={code => (code === 'walk' || code === 'with') && !walkFor(isTestLogin(c.ecode))} />
                       {m.perKm ? (
                         <span className="relative min-w-[4.75rem] max-w-[8rem] flex-1">
                           <input type="number" inputMode="decimal" min={0} step="0.1" aria-label="Km" value={r.claimed_km ?? ''} placeholder="0"
@@ -958,7 +961,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
                             onBlur={() => { setTypingKm(null); if (lockedKm(r) != null) return; if (r.map_km != null && (r.claimed_km == null || r.claimed_km < kmBand(r)!.lo)) setRide(r.id, { claimed_km: r.map_km }) }} />
                           <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs text-ink-400">km</span>
                         </span>
-                      ) : r.mode === 'walk' ? (
+                      ) : r.mode === 'with' ? null : r.mode === 'walk' ? (
                         // On foot: nothing to pay, the km recorded (the user, 2 Dec).
                         <span className="inline-flex h-10 min-w-0 max-w-[8rem] flex-1 items-center rounded-lg border border-ink-200 bg-ink-50 px-3 text-sm font-semibold text-ink-700">{r.map_km != null ? km(r.map_km) : '— km'}<span className="ml-auto pl-2 font-normal text-ink-500">₹0</span></span>
                       ) : (
@@ -969,8 +972,10 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
                           <BillHint value={r.fare} read={read} />
                         </span>
                       )}
+                      {/* The colleague beside the km, on the same row (the user, 3 Dec). */}
+                      {r.mode === 'with' && <WithPicker value={r.with_id} onPick={id => setRide(r.id, { with_id: id })} />}
                       {/* No bill on foot. */}
-                      {r.mode !== 'walk' && <BillButton compact large part="attach" accent={m} fills={!m.perKm} empty={r.fare == null} claimId={c.id} kind="ride" ownerId={r.id} bills={data.bills} editable needed={needsBill('ride', r, over, rule)}
+                      {r.mode !== 'walk' && r.mode !== 'with' && <BillButton compact large part="attach" accent={m} fills={!m.perKm} empty={r.fare == null} claimId={c.id} kind="ride" ownerId={r.id} bills={data.bills} editable needed={needsBill('ride', r, over, rule)}
                         onRead={(a, mode) => { const r1 = latest.current.rides.find(x => x.id === r.id); if (!MODES[mode ?? r1?.mode ?? r.mode].perKm && r1?.fare == null) setRide(r.id, { fare: a }) }}
                         onMode={mode => { if (mode !== r.mode) setMode(r.id, mode) }}
                         onSameTicket={refs => linkReturn(r.id, refs)}
@@ -978,6 +983,8 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
                       {/* The amount only where it is not the fare itself: km x rate. */}
                       {m.perKm && <span className="ml-auto text-base font-semibold text-ink-900">{commute(r) && <span className="mr-1.5 text-xs font-medium text-ink-500">Home ↔ Work</span>}{money(paid(r))}</span>}
                     </div>
+                    {/* In a colleague's vehicle (te_0186): who paid, and whether their claim has the ride. */}
+                    <WithLine rideId={r.id} check={withCheck.data} live={r.mode === 'with' ? { ...r, day: d.day } : undefined} />
                     {/* One short line about the map, under the km it checks (the user, 2 Nov), amber when the km is over (no chips). */}
                     {/* As soon as the map has the road, before any km is typed (the user, 21 Oct). */}
                     {r.map_km != null && (

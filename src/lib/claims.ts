@@ -18,7 +18,7 @@ import type { Tone } from './tones'
   and other expenses, each with its bills.
 */
 
-export type ModeCode = 'bike' | 'car' | 'bus' | 'train' | 'metro' | 'auto' | 'taxi' | 'taxi_bike' | 'flight' | 'walk'
+export type ModeCode = 'bike' | 'car' | 'bus' | 'train' | 'metro' | 'auto' | 'taxi' | 'taxi_bike' | 'flight' | 'walk' | 'with'
 /** A motorbike with its rider, drawn as the icon set draws (it has no motorbike): Rapido, Uber Moto, Ola Bike. */
 const TaxiBike = createLucideIcon('TaxiBike', [
   ['circle', { cx: '5', cy: '17', r: '3', key: 'rear' }],
@@ -55,12 +55,14 @@ export const MODES: Record<ModeCode, { label: string; short?: string; color: str
   flight: { label: 'Flight', color: '#92400E', onDark: '#E0A46E', bg: '#FDE7D3', fg: '#7C2D12', icon: Plane, perKm: false },
   // On foot where no vehicle goes, like Pamba to Sannidhanam (the user, 2 Dec): km by the footpath, ₹0, recorded only.
   walk:   { label: 'Walk', color: '#65A30D', onDark: '#A3E635', bg: '#ECFCCB', fg: '#365314', icon: Footprints, perKm: false },
+  with:   { label: 'With colleague', color: '#0891B2', onDark: '#22D3EE', bg: '#CFFAFE', fg: '#164E63', icon: Users, perKm: false },
 }
 /** A mode's colour for text and icons, its lighter shade on a dark page: with the class "mode-ink" (or "mode-fill" in a drawing). */
 export const inkVars = (m: { color: string; onDark: string }) => ({ '--mc': m.color, '--mcd': m.onDark }) as CSSProperties
-export const MODE_ORDER: ModeCode[] = ['bike', 'car', 'auto', 'bus', 'train', 'metro', 'taxi_bike', 'taxi', 'flight', 'walk']
+export const MODE_ORDER: ModeCode[] = ['bike', 'car', 'auto', 'bus', 'train', 'metro', 'walk', 'with', 'taxi_bike', 'taxi', 'flight']
 /** Walk for the test logins first (the user, 2 Dec). */
-export const walkFor = (test: boolean) => test
+// Walk and With colleague for everybody (the user, 3 Dec).
+export const walkFor = (_test: boolean) => true
 
 export const DA_KINDS = [
   { code: 'none', label: 'No DA' },
@@ -160,6 +162,8 @@ export interface Ride {
   route_alts?: KeptRoads | null
   /** Why a road more than the tolerance longer than Google's own was taken (te_0165). */
   route_why?: string | null
+  /** The colleague who paid the ride (te_0186), on a 'with' ride. */
+  with_id?: string | null
   /** Booked by the company (te_0042): it claims nothing, and its company cost is kept beside it. */
   company_booking?: string | null; company_amount?: number | null
   /** The return of a round-trip ticket whose fare is on another ride (te_0056): claims nothing, needs no bill. */
@@ -352,6 +356,8 @@ export function rideAmount(r: Pick<Ride, 'mode' | 'claimed_km' | 'fare'> & { com
   if (r.commute) return 0
   // What the company booked is not claimed (te_0042).
   if (r.company_booking) return 0
+  // On foot, or in a colleague's vehicle (te_0186): nothing to claim.
+  if (r.mode === 'walk' || r.mode === 'with') return 0
   if (r.mode === 'bike') return (r.claimed_km ?? 0) * (rule?.bike_rate ?? 5)
   if (r.mode === 'car') return (r.claimed_km ?? 0) * (rule?.car_rate ?? 11)
   return r.fare ?? 0
