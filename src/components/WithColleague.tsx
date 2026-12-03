@@ -50,7 +50,7 @@ export function WithPicker({ value, onPick }: { value: string | null | undefined
         value={q} onChange={e => { setQ(e.target.value); setOpen(true) }} onFocus={e => { setOpen(true); e.target.select() }} autoFocus={!!chosen}
         onBlur={() => setTimeout(() => { setOpen(false); setQ('') }, 200)} />
       {open && list.length > 0 && (
-        <div className="absolute right-0 z-20 mt-1 w-64 max-h-64 overflow-auto rounded-xl border border-ink-200 bg-surface py-1 shadow-lg">
+        <div className="absolute right-0 z-20 mt-1 w-full min-w-[16rem] max-h-64 overflow-auto rounded-xl border border-ink-200 bg-surface py-1 shadow-lg">
           {list.map(p => (
             <button key={p.id} type="button" onPointerDown={e => { e.preventDefault(); onPick(p.id); setOpen(false); setQ('') }}
               className="block w-full px-3 py-2 text-left text-sm text-ink-800 hover:bg-ink-50">{p.name} <span className="text-ink-500">({p.ecode})</span></button>
