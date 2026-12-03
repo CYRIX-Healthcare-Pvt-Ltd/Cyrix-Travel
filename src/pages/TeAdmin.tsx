@@ -46,7 +46,7 @@ const POLICY_GROUPS: Array<{ title: string; items: Array<[string, string]> }> = 
   { title: 'Auto fare', items: [['auto_per_km', '₹ a km'], ['auto_min_fare', 'Minimum, ₹'], ['auto_min_km', 'Minimum covers, km']] },
   { title: 'Dates', items: [['submit_by_day', 'Submit by day of next month'], ['claim_within_days', 'Claim a day within, days'], ['late_pct', 'Late deduction, % (1, 2, 3 months)']] },
   // Home (Travel te_0159; the user, 14 Nov: "add Home circle")
-  { title: 'Home', items: [['home_changes_month', 'Changes a month'], ['home_km', 'Circle, km']] },
+  { title: 'Home', items: [['home_changes_month', 'Changes a month'], ['home_km', 'Circle, km'], ['start_accuracy_m', 'Start my day within, m']] },
 ]
 const POLICY: Array<[string, string]> = POLICY_GROUPS.flatMap(g => g.items.map(([k, l]) => [k, `${g.title}: ${l}`] as [string, string]))
 
