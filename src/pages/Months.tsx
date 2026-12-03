@@ -7,6 +7,7 @@ import { useAsk } from '@/components/Ask'
 import { Alert, PageLoader, Spinner } from '@/components/ui'
 import { STATUS, STATUS_HUE, claimName, dayRange, editable, km, money, rpc, useMyClaims, type ClaimData } from '@/lib/claims'
 import AddClaim from '@/components/AddClaim'
+import MyKmCard from '@/components/MyKmCard'
 import { PlaceChips, useClaimFilter } from '@/components/ClaimRows'
 
 /*
@@ -59,6 +60,7 @@ export default function Months() {
           <AddClaim />
         </div>
       </div>
+      <MyKmCard />
       {(err || error) && <Alert kind="error">{err ?? (error as Error).message}</Alert>}
       {(data?.length ?? 0) > 0 && find.bar(
         <button type="button" disabled={xl === 'busy' || !shown.length} onClick={() => void download(shown)}
