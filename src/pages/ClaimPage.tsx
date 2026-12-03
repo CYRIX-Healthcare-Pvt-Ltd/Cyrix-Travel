@@ -7,6 +7,7 @@ import { type LucideIcon, RotateCcw, Route, Sunset, ArrowLeft, BedDouble, Check,
 import { blankDay } from '@/components/DayEditor'
 import BillView from '@/components/BillView'
 import { depOn, letterUrl } from '@/lib/deputation'
+import DutyTag from '@/components/DutyTag'
 import RouteStrip from '@/components/RouteStrip'
 import VisitThumb from '@/components/VisitThumb'
 import { lastGoing, clock, clockOf, lateBy, nightOf, matchPhotos, metres, needsPhoto, photoRush, type VisitPhoto, endOf } from '@/lib/visits'
@@ -274,6 +275,7 @@ export default function ClaimPage() {
               return st && <span className="badge inline-flex items-center gap-1 bg-violet-100 text-violet-900"><BriefcaseBusiness className="h-3.5 w-3.5" /> Deputation · {st}</span>
             })()}
           </div>
+          <DutyTag duties={data.duties} days={data.days.map(x => x.day)} />
           {/* Own claim: no name/grade/manager lines (the user, 2 Dec). */}
           {!c.mine && <p className="mt-1 text-xs text-ink-700 sm:text-sm">{c.name} · {c.ecode} · Grade {c.grade ?? '—'}</p>}
           {!c.mine && <Header data={data} onSaved={() => void refetch()} />}
@@ -522,7 +524,7 @@ function DayCard({ d, data, tripDay, tol, over, onEdit, onMap, onMapDays, onDele
   /** An AP ticket on a test account's claim comes from BEMP (the user, 10 Nov). */
   const fromBemp = (no: string | null | undefined) => TICKET_TEST.has((c.ecode ?? '').toUpperCase()) && BEMP_TICKET.test((no ?? '').trim())
   const outOfState = d.da_kind === 'out_state_stay'
-  const daLabel = DA_KINDS.find(k => k.code === d.da_kind)?.label
+  const daLabel = d.da_kind === 'duty' ? (data.duties?.find(s => d.day >= s.from_day && d.day <= s.to_day)?.name ?? 'Special duty') : DA_KINDS.find(k => k.code === d.da_kind)?.label
   const dep = depOn(data.deputations, d.day)
   const [letter, setLetter] = useState<{ url: string; name: string } | null>(null)
   const hasMap = d.rides.some(r => r.from_lat != null && r.to_lat != null)

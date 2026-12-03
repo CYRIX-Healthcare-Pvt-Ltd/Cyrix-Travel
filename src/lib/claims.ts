@@ -73,6 +73,8 @@ export const DA_KINDS = [
   { code: 'out_state_stay', label: 'Out of state, staying' },
   // Inside an approved deputation, in its state: the same for every grade (te_0075, te_policy deputation_da).
   { code: 'deputation', label: 'Deputation' },
+  // Inside an approved special duty (te_0188): the duty's own DA a day.
+  { code: 'duty', label: 'Special duty' },
   // Aurum (te_0123): outstation is per diem or actual food, each with a day's fixed misc; local has none.
   { code: 'aurum_actual', label: 'Outstation · food at actual' },
   { code: 'aurum_per_diem', label: 'Outstation · per diem' },
@@ -125,7 +127,7 @@ export const purposeLook = (purpose: string): { icon: LucideIcon; tone: Tone } =
 }
 export const DA_LOOKS: Record<DaKind, { icon: LucideIcon; tone: Tone }> = {
   none: { icon: Ban, tone: 'slate' }, in_district: { icon: MapPin, tone: 'green' }, out_district: { icon: Route, tone: 'sky' },
-  out_state: { icon: BedDouble, tone: 'indigo' }, out_state_stay: { icon: MapIcon, tone: 'violet' }, deputation: { icon: Briefcase, tone: 'amber' },
+  out_state: { icon: BedDouble, tone: 'indigo' }, out_state_stay: { icon: MapIcon, tone: 'violet' }, deputation: { icon: Briefcase, tone: 'amber' }, duty: { icon: Briefcase, tone: 'violet' },
   aurum_actual: { icon: Route, tone: 'sky' }, aurum_per_diem: { icon: MapIcon, tone: 'violet' }, aurum_per_diem_lodging: { icon: BedDouble, tone: 'indigo' }, aurum_per_diem_board: { icon: BedDouble, tone: 'green' },
 }
 
@@ -319,6 +321,8 @@ export interface ClaimData {
   company_unlinked?: CompanyBooking[]
   /** The person's approved deputations over the month (te_0075). */
   deputations?: Array<{ state: string; from_day: string; to_day: string }>
+  /** The person's approved special duties over the month (te_0188). */
+  duties?: import('@/lib/duty').DutySpan[]
 }
 /** One step of a claim's history (te_0025): who did what, when, and the note given. */
 export interface HistoryStep {
@@ -366,11 +370,12 @@ export function dayTotal(d: Day, rule: Rule | undefined) {
   return d.rides.reduce((t, r) => t + rideAmount(r, rule), 0) + (d.da_amount ?? 0) + (d.hotel?.amount ?? 0)
     + d.expenses.reduce((t, x) => t + (x.amount ?? 0), 0)
 }
-export function daFor(rule: Rule | undefined, kind: DaKind, purpose: string | null, office: string[], depDa = 800) {
+export function daFor(rule: Rule | undefined, kind: DaKind, purpose: string | null, office: string[], depDa = 800, dutyDa = 0) {
   if (!rule || (purpose && office.includes(purpose))) return 0
   return kind === 'in_district' ? rule.da_in_district : kind === 'out_district' ? rule.da_out_district
     : kind === 'out_state' ? rule.da_out_state : kind === 'out_state_stay' ? rule.da_out_state_stay
     : kind === 'deputation' ? depDa
+    : kind === 'duty' ? dutyDa
     : kind === 'aurum_actual' ? (rule.misc_day ?? 0)
     : kind === 'aurum_per_diem' ? (rule.per_diem ?? 0) + (rule.misc_day ?? 0)
     : kind === 'aurum_per_diem_lodging' ? Math.round((rule.per_diem ?? 0) * 0.5) + (rule.misc_day ?? 0)
@@ -906,7 +911,7 @@ export async function autoDa(from: Place | null, places: Place[], stay: boolean)
   if (district) return stay ? 'out_state' : 'out_district'
   return 'in_district'
 }
-export const DA_RANK: Record<DaKind, number> = { none: 0, in_district: 1, out_district: 2, out_state: 3, out_state_stay: 4, deputation: 5, aurum_actual: 2, aurum_per_diem_board: 3, aurum_per_diem_lodging: 3, aurum_per_diem: 4 }
+export const DA_RANK: Record<DaKind, number> = { none: 0, in_district: 1, out_district: 2, out_state: 3, out_state_stay: 4, deputation: 5, duty: 6, aurum_actual: 2, aurum_per_diem_board: 3, aurum_per_diem_lodging: 3, aurum_per_diem: 4 }
 
 /** Straight-line km between two points. */
 /** km from home, or null without a home or a place (te_0180). */

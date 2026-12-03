@@ -6,6 +6,8 @@ import Dialog from '@/components/Dialog'
 import PlacePicker from '@/components/PlacePicker'
 import PlaceMapDialog from '@/components/PlaceMapDialog'
 import Deputations from '@/components/Deputations'
+import Duties from '@/components/Duties'
+import { isTestLogin } from '@/lib/routeShots'
 import VehicleApprovals from '@/components/VehicleApprovals'
 import Advances from '@/pages/Advances'
 import HowToVideo from '@/components/HowToVideo'
@@ -84,7 +86,7 @@ export default function MyPlaces() {
   // Sent here to set a home first, as an advance is from it (te_0063).
   const need = (useLocation().state as { need?: string } | null)?.need
   const [params, setParams] = useSearchParams()
-  const tab = (['advance', 'deputation', 'vehicle', 'video'] as const).find(k => k === params.get('tab')) ?? 'home'
+  const tab = (['advance', 'deputation', 'vehicle', 'duty', 'video'] as const).find(k => k === params.get('tab')) ?? 'home'
   const [marking, setMarking] = useState(false)
   const [homeOnMap, setHomeOnMap] = useState(false)
   const setHomeAt = async (at: { lat: number; lng: number }, how: 'here' | 'map') => {
@@ -134,20 +136,21 @@ Changes left this month: ${Math.max(changes.limit - changes.used, 0)} of ${chang
     <div className="space-y-4">
       <h1 className="flex items-center gap-2 text-xl font-semibold text-ink-900"><IdCard className="h-5 w-5 text-teal-600" /> My profile</h1>
       {/* Five tabs: a grid of three on a phone so none hide off screen; one row from sm (How to claim added 2 Dec). */}
-      <div className="grid w-full grid-cols-3 gap-1 rounded-xl bg-ink-100 p-1 sm:inline-flex sm:w-auto" role="tablist">
+      <div className="grid w-full grid-cols-3 gap-1.5 rounded-xl bg-ink-100 p-1.5 sm:inline-flex sm:w-auto" role="tablist">
         {/* My advance before the deputation (the user, 28 Oct: "better move advance to My profile before deputation"). */}
-        {([['home', 'Home & places'], ['advance', 'Advance'], ['deputation', 'Deputation'], ['vehicle', 'Vehicle']] as const).map(([k, l]) => (
+        {/* Advance, Vehicle, Deputation, Special duty (the user, 3 Dec); Special duty for the test logins first. */}
+        {([['home', 'Home & places'], ['advance', 'Advance'], ['vehicle', 'Vehicle'], ['deputation', 'Deputation'], ...(isTestLogin(employee?.ecode) ? [['duty', 'Special duty']] as const : [])] as const).map(([k, l]) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setParams(k === 'home' ? {} : { tab: k }, { replace: true })}
-            className={`whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-semibold sm:px-4 sm:text-sm ${tab === k ? 'bg-surface text-ink-900 shadow-sm' : 'text-ink-500 hover:text-ink-800'}`}>
+            className={`whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-semibold sm:px-4 sm:text-sm ${tab === k ? 'bg-surface text-ink-900 shadow-sm ring-1 ring-ink-300' : 'bg-ink-200/50 text-ink-600 ring-1 ring-ink-200 hover:text-ink-800'}`}>
             {k === 'home' ? <><span className="sm:hidden">Home</span><span className="hidden sm:inline">{l}</span></> : l}
           </button>
         ))}
         <button type="button" role="tab" aria-selected={tab === 'video'} onClick={() => setParams({ tab: 'video' }, { replace: true })}
-          className={`col-span-2 inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-semibold text-white sm:px-4 sm:text-sm bg-cyrixRed-600 ${tab === 'video' ? 'shadow-sm ring-2 ring-white/70' : 'hover:brightness-110'}`}>
+          className={`${isTestLogin(employee?.ecode) ? '' : 'col-span-2 '}inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-semibold text-white sm:px-4 sm:text-sm bg-cyrixRed-600 ${tab === 'video' ? 'shadow-sm ring-2 ring-white/70' : 'hover:brightness-110'}`}>
           <Play className="h-3.5 w-3.5" /> How to claim
         </button>
       </div>
-      {tab === 'video' ? <HowToVideo /> : tab === 'advance' ? <Advances inProfile /> : tab === 'deputation' ? <Deputations /> : tab === 'vehicle' ? <VehicleApprovals /> : <>
+      {tab === 'video' ? <HowToVideo /> : tab === 'advance' ? <Advances inProfile /> : tab === 'deputation' ? <Deputations /> : tab === 'vehicle' ? <VehicleApprovals /> : tab === 'duty' ? <Duties /> : <>
       {(fail || error) && <Alert kind="error">{fail ?? (error as Error).message}</Alert>}
       {home === null && <Alert kind="warning">{need ?? 'Home location is not yet set'}</Alert>}
       {/* Home and cost centre side by side from a tablet (the user, 26 Oct: "in desktop can we make home, cost center

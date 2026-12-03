@@ -6,6 +6,9 @@ import { claimIssues } from '@/pages/ClaimPage'
 import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router-dom'
 import AdvanceApprovals from '@/components/AdvanceApprovals'
 import DeputationApprovals from '@/components/DeputationApprovals'
+import DutyApprovals from '@/components/DutyApprovals'
+import { useDutyInbox } from '@/lib/duty'
+import { isTestLogin } from '@/lib/routeShots'
 import { VehicleInbox } from '@/components/VehicleApprovals'
 import { useVehicleInbox } from '@/lib/vehicles'
 import { useDepInbox } from '@/lib/deputation'
@@ -90,11 +93,13 @@ export default function Inbox() {
   // Claims, or advances (te_0063): the bell's advance messages open ?view=advances.
   const [params, setParams] = useSearchParams()
   // Deputations too (te_0075): the bell's deputation messages open ?view=deputation.
-  const view = params.get('view') === 'advances' ? 'advances' : params.get('view') === 'deputation' ? 'deputation' : params.get('view') === 'vehicle' ? 'vehicle' : 'claims'
+  const view = params.get('view') === 'advances' ? 'advances' : params.get('view') === 'deputation' ? 'deputation' : params.get('view') === 'vehicle' ? 'vehicle' : params.get('view') === 'duty' ? 'duty' : 'claims'
   const { data: vehicles } = useVehicleInbox()
   const { data: advances } = useAdvanceInbox()
   const { data: deputations } = useDepInbox()
-const switches: Array<readonly [string, string, number]> = [['claims', 'Claims', (data ?? []).filter(c => c.waiting).length] as const,    ...((advances ?? []).length ? [['advances', 'Advances', advances!.filter(a => a.waiting).length] as const] : []),    ...((deputations ?? []).length ? [['deputation', 'Deputation', deputations!.filter(x => x.waiting).length] as const] : []),    ...((vehicles ?? []).length ? [['vehicle', 'Vehicle', vehicles!.filter(x => x.waiting).length] as const] : [])]
+  const { employee } = useAuth()
+  const { data: duties } = useDutyInbox(isTestLogin(employee?.ecode))
+const switches: Array<readonly [string, string, number]> = [['claims', 'Claims', (data ?? []).filter(c => c.waiting).length] as const,    ...((advances ?? []).length ? [['advances', 'Advances', advances!.filter(a => a.waiting).length] as const] : []),    ...((deputations ?? []).length ? [['deputation', 'Deputation', deputations!.filter(x => x.waiting).length] as const] : []),    ...((vehicles ?? []).length ? [['vehicle', 'Vehicle', vehicles!.filter(x => x.waiting).length] as const] : []),    ...(duties && (duties.items.length || duties.team.length) ? [['duty', 'Special duty', duties.items.filter(x => x.waiting).length] as const] : [])]
   const [approving, setApproving] = useState(false)
   if (isLoading) return <PageLoader />
   const found = (data ?? []).filter(c => inScope(c.employee_id) && find.test(c))
@@ -176,7 +181,7 @@ const switches: Array<readonly [string, string, number]> = [['claims', 'Claims',
         </div>
         )}
       </div>
-      {view === 'advances' ? <AdvanceApprovals /> : view === 'deputation' ? <DeputationApprovals /> : view === 'vehicle' ? <VehicleInbox /> : <>
+      {view === 'advances' ? <AdvanceApprovals /> : view === 'deputation' ? <DeputationApprovals /> : view === 'vehicle' ? <VehicleInbox /> : view === 'duty' ? <DutyApprovals /> : <>
       {done && <Alert kind="success">{done}</Alert>}
       {error && <Alert kind="error">{(error as Error).message}</Alert>}
       <div className="card flex flex-col gap-2 p-2 lg:flex-row lg:items-center">
