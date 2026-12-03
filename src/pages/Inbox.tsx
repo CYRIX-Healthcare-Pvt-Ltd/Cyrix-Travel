@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@/contexts/AuthContext'
 import { initialsOf } from '@/components/Avatar'
+import { bandOf } from '@/components/MyKmCard'
 import { claimIssues } from '@/pages/ClaimPage'
 import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router-dom'
 import AdvanceApprovals from '@/components/AdvanceApprovals'
@@ -97,6 +98,10 @@ export default function Inbox() {
   const { data: advances } = useAdvanceInbox()
   const { data: deputations } = useDepInbox()
   const { data: duties } = useDutyInbox()
+  // Each person's face and this month's km band for the ring (te_0196; the user, 4 Dec).
+  const ids = [...new Set((data ?? []).map(c => c.employee_id))].sort()
+  const { data: faces } = useQuery({ queryKey: ['te_people_km', ids.join()], enabled: ids.length > 0, staleTime: 10 * 60_000,
+    queryFn: async () => new Map((await rpc<Array<{ employee_id: string; avatar: string | null; pct: number | null }>>('te_people_km', { p_ids: ids }) ?? []).map(x => [x.employee_id, x])) })
 const switches: Array<readonly [string, string, number]> = [['claims', 'Claims', (data ?? []).filter(c => c.waiting).length] as const,    ...((advances ?? []).length ? [['advances', 'Advances', advances!.filter(a => a.waiting).length] as const] : []),    ...((deputations ?? []).length ? [['deputation', 'Deputation', deputations!.filter(x => x.waiting).length] as const] : []),    ...((vehicles ?? []).length ? [['vehicle', 'Vehicle', vehicles!.filter(x => x.waiting).length] as const] : []),    ...(duties && (duties.items.length || duties.team.length) ? [['duty', 'Special duty', duties.items.filter(x => x.waiting).length] as const] : [])]
   const [approving, setApproving] = useState(false)
   if (isLoading) return <PageLoader />
@@ -140,7 +145,13 @@ const switches: Array<readonly [string, string, number]> = [['claims', 'Claims',
   ]
   const Person = ({ p }: { p: typeof people[number] }) => (
     <Link to={`/approvals/person/${p.id}?tab=${tab}`} className="card !rounded-xl grid grid-cols-[2.25rem_minmax(0,1fr)_auto_1rem] items-center gap-3 px-3 py-2.5 hover:bg-ink-100/60 sm:!rounded-none sm:!border-0 sm:!shadow-none sm:px-4 sm:py-3 sm:grid-cols-[2.25rem_minmax(0,1fr)_9rem_12rem_7rem_1rem]">
-      <span className="grid h-9 w-9 place-items-center rounded-full bg-teal-100 text-xs font-semibold text-teal-800">{initialsOf(p.name)}</span>
+      {(() => {
+        const f = faces?.get(p.id), ring = f?.pct != null ? bandOf(Number(f.pct)).stroke : null
+        const style = ring ? { boxShadow: `0 0 0 2px ${ring}` } : undefined
+        return f?.avatar
+          ? <img src={f.avatar} alt="" loading="lazy" draggable={false} style={style} className="h-9 w-9 rounded-full bg-ink-100 object-cover" />
+          : <span style={style} className="grid h-9 w-9 place-items-center rounded-full bg-teal-100 text-xs font-semibold text-teal-800">{initialsOf(p.name)}</span>
+      })()}
       <div className="min-w-0">
         <p className="truncate font-medium text-ink-900">{p.name} <span className="text-xs text-ink-500">{p.ecode}</span></p>
         <p className="truncate text-xs text-ink-500">
@@ -208,8 +219,8 @@ const switches: Array<readonly [string, string, number]> = [['claims', 'Claims',
             <FileSpreadsheet className="h-4 w-4" /><span className="hidden sm:inline">Excel</span>
           </button>
           {approvable.length > 0 && (
-            <button type="button" className="btn-primary btn-go sm:h-auto" onClick={() => setApproving(true)}>
-              <CheckCheck className="h-4 w-4" /> Approve all {approvable.length} · {money(approvable.reduce((t, c) => t + Number(c.total), 0))}
+            <button type="button" className="btn-primary btn-go h-10 whitespace-nowrap px-3 text-sm sm:h-auto" onClick={() => setApproving(true)}>
+              <CheckCheck className="hidden h-4 w-4 sm:block" /> Approve all {approvable.length} · {money(approvable.reduce((t, c) => t + Number(c.total), 0))}
             </button>
           )}
         </div>
