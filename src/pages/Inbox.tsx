@@ -8,7 +8,6 @@ import AdvanceApprovals from '@/components/AdvanceApprovals'
 import DeputationApprovals from '@/components/DeputationApprovals'
 import DutyApprovals from '@/components/DutyApprovals'
 import { useDutyInbox } from '@/lib/duty'
-import { isTestLogin } from '@/lib/routeShots'
 import { VehicleInbox } from '@/components/VehicleApprovals'
 import { useVehicleInbox } from '@/lib/vehicles'
 import { useDepInbox } from '@/lib/deputation'
@@ -97,8 +96,7 @@ export default function Inbox() {
   const { data: vehicles } = useVehicleInbox()
   const { data: advances } = useAdvanceInbox()
   const { data: deputations } = useDepInbox()
-  const { employee } = useAuth()
-  const { data: duties } = useDutyInbox(isTestLogin(employee?.ecode))
+  const { data: duties } = useDutyInbox()
 const switches: Array<readonly [string, string, number]> = [['claims', 'Claims', (data ?? []).filter(c => c.waiting).length] as const,    ...((advances ?? []).length ? [['advances', 'Advances', advances!.filter(a => a.waiting).length] as const] : []),    ...((deputations ?? []).length ? [['deputation', 'Deputation', deputations!.filter(x => x.waiting).length] as const] : []),    ...((vehicles ?? []).length ? [['vehicle', 'Vehicle', vehicles!.filter(x => x.waiting).length] as const] : []),    ...(duties && (duties.items.length || duties.team.length) ? [['duty', 'Special duty', duties.items.filter(x => x.waiting).length] as const] : [])]
   const [approving, setApproving] = useState(false)
   if (isLoading) return <PageLoader />

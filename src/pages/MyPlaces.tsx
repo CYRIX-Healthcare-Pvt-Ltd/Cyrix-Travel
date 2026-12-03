@@ -7,7 +7,6 @@ import PlacePicker from '@/components/PlacePicker'
 import PlaceMapDialog from '@/components/PlaceMapDialog'
 import Deputations from '@/components/Deputations'
 import Duties from '@/components/Duties'
-import { isTestLogin } from '@/lib/routeShots'
 import VehicleApprovals from '@/components/VehicleApprovals'
 import Advances from '@/pages/Advances'
 import HowToVideo from '@/components/HowToVideo'
@@ -138,15 +137,15 @@ Changes left this month: ${Math.max(changes.limit - changes.used, 0)} of ${chang
       {/* Five tabs: a grid of three on a phone so none hide off screen; one row from sm (How to claim added 2 Dec). */}
       <div className="grid w-full grid-cols-3 gap-1.5 rounded-xl bg-ink-100 p-1.5 sm:inline-flex sm:w-auto" role="tablist">
         {/* My advance before the deputation (the user, 28 Oct: "better move advance to My profile before deputation"). */}
-        {/* Advance, Vehicle, Deputation, Special duty (the user, 3 Dec); Special duty for the test logins first. */}
-        {([['home', 'Home & places'], ['advance', 'Advance'], ['vehicle', 'Vehicle'], ['deputation', 'Deputation'], ...(isTestLogin(employee?.ecode) ? [['duty', 'Special duty']] as const : [])] as const).map(([k, l]) => (
+        {/* Advance, Vehicle, Deputation, Special duty (the user, 3 Dec); Special duty for everybody since 3 Dec. */}
+        {([['home', 'Home & places'], ['advance', 'Advance'], ['vehicle', 'Vehicle'], ['deputation', 'Deputation'], ['duty', 'Special duty']] as const).map(([k, l]) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setParams(k === 'home' ? {} : { tab: k }, { replace: true })}
             className={`whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-semibold sm:px-4 sm:text-sm ${tab === k ? 'bg-surface text-ink-900 shadow-sm ring-1 ring-ink-300' : 'bg-ink-200/50 text-ink-600 ring-1 ring-ink-200 hover:text-ink-800'}`}>
             {k === 'home' ? <><span className="sm:hidden">Home</span><span className="hidden sm:inline">{l}</span></> : l}
           </button>
         ))}
         <button type="button" role="tab" aria-selected={tab === 'video'} onClick={() => setParams({ tab: 'video' }, { replace: true })}
-          className={`${isTestLogin(employee?.ecode) ? '' : 'col-span-2 '}inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-semibold text-white sm:px-4 sm:text-sm bg-cyrixRed-600 ${tab === 'video' ? 'shadow-sm ring-2 ring-white/70' : 'hover:brightness-110'}`}>
+          className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-semibold text-white sm:px-4 sm:text-sm bg-cyrixRed-600 ${tab === 'video' ? 'shadow-sm ring-2 ring-white/70' : 'hover:brightness-110'}`}>
           <Play className="h-3.5 w-3.5" /> How to claim
         </button>
       </div>
