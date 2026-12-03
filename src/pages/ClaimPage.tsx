@@ -915,6 +915,8 @@ export const OBS = {
   daytrip:  { title: 'Day trip over the limit',  level: 'check',   icon: HandCoins, group: 'policy' },
   flightcap: { title: 'Flight over ₹12,000',     level: 'approve', icon: ShieldAlert, group: 'policy' },
   depoff:   { title: 'Outside the deputation state', level: 'approve', icon: MapPinOff, group: 'policy' },
+  // Home far from every ride of this month and the last (te_0192; the user, 3 Dec).
+  farhome:  { title: 'Away from home state', level: 'approve', icon: MapPinOff, group: 'home' },
   depout:   { title: 'Deputation DA outside its dates', level: 'approve', icon: BriefcaseBusiness, group: 'policy' },
   month:    { title: 'Over the monthly limit',   level: 'check',   icon: CalendarRange, group: 'km' },
   changed:  { title: 'Changed by an approver',   level: 'info',    icon: PencilLine, group: 'changes' },
@@ -944,6 +946,10 @@ export function claimObservations(data: ClaimData): Obs[] {
   const rule = data.rule, tol = Number(data.policy.km_tolerance_pct ?? 10), over = Number(data.policy.bill_over ?? 300)
   const metro = Number(data.policy.metro_extra_pct ?? 20)
   const items: Obs[] = []
+  if (data.far_home) {
+    const f = data.far_home
+    items.push({ kind: 'farhome', detail: `Home in ${f.home_state}; last 15 days claimed only in ${f.states}${f.extra > 0 ? ` · ₹${Math.round(f.extra)} extra DA` : ''} · no deputation or duty` })
+  }
   const dn = (d: string) => new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
   const changedLines = (data.adjustments ?? []).map(a => a.item_id)
   let nth = 0
