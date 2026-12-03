@@ -1,7 +1,7 @@
 /*
   te_0191 · My km vs map (the user, 3 Dec): on My claims, the engineer's own bike and car km over the map's for the month,
   and whether that is better than, about the same as, or higher than their team (everyone under the same reporting
-  manager). The team's figure itself is never given. A month under 20 km shows the month before; neither, nothing.
+  manager). The team's figure itself is never given. A month under 20 km (100 km since te_0194) shows the month before; neither, nothing.
 */
 create or replace function public.te_my_km_vs_map() returns jsonb
 language plpgsql stable security definer set search_path = public as $$
