@@ -76,7 +76,8 @@ export default function Summary() {
         <h1 className="flex items-center gap-2 text-xl font-semibold text-ink-900"><BarChart3 className="h-5 w-5 text-sky-600" /> Summary</h1>
         <AddClaim />
       </div>
-      <HowToBanner />
+      {/* On a computer it sits in the period row (the user, 3 Dec). */}
+      <div className="lg:hidden"><HowToBanner /></div>
       <div className="flex flex-wrap items-center gap-2">
         <div className="grid w-full grid-cols-3 overflow-hidden rounded-lg border border-ink-200 sm:w-auto">
           {PERIODS.map(([k, l]) => (
@@ -96,6 +97,7 @@ export default function Summary() {
             ))}
           </div>
         )}
+        <div className="hidden lg:ml-auto lg:block lg:min-w-[22rem]"><HowToBanner slim /></div>
         {choosing !== null && (
           <Dialog title={choosing === 0 ? 'From' : 'To'} icon={<CalendarDays className="h-5 w-5 text-sky-600" />} onClose={() => setChoosing(null)}>
             <div className="mt-3">
