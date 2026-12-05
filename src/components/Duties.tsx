@@ -16,7 +16,20 @@ export default function Duties() {
   const { data, isLoading } = useMyDuties()
   const [form, setForm] = useState<'ask' | 'assign' | null>(null)
   // A manager assigns from here too (the user, 3 Dec).
-  const team = useDutyInbox().data?.team ?? []
+  const inbox = useDutyInbox().data
+  const team = inbox?.team ?? []
+  // The duties assigned to the team, one row a batch (the user, 5 Dec: "show assigned list in my profile too").
+  const assigned = (() => {
+    const g = new Map<string, { d: Duty; people: string[] }>()
+    for (const d of inbox?.items ?? []) {
+      if (!d.assigned_by || d.status !== 'approved') continue
+      const k = [d.name, d.from_day, d.to_day, d.da, d.assigned_by].join('|')
+      const x = g.get(k) ?? { d, people: [] }
+      x.people.push(d.who)
+      g.set(k, x)
+    }
+    return [...g.values()].sort((a, b) => b.d.from_day.localeCompare(a.d.from_day))
+  })()
   const [quit, setQuit] = useState<Duty | null>(null)
   const [viewing, setViewing] = useState<{ url: string; name: string } | null>(null)
   const [err, setErr] = useState<{ id: string; text: string; n: number } | null>(null)
@@ -75,6 +88,26 @@ export default function Duties() {
               </div>
             )
           })}</div>}
+      {assigned.length > 0 && <>
+        <h3 className="pt-2 text-sm font-semibold text-ink-700">Assigned to my team</h3>
+        <div className="card divide-y divide-ink-100 overflow-hidden">{assigned.map(({ d, people }) => {
+          const over = d.to_day < today
+          const now = d.from_day <= today && today <= d.to_day
+          const days = depDays(d.from_day, d.to_day)
+          return (
+            <div key={d.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
+              <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl ${now ? 'bg-violet-100 text-violet-700' : 'bg-ink-100 text-ink-500'}`}><ShieldCheck className="h-5 w-5" /></span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-medium text-ink-900">{now && <span className="mr-1.5 text-xs font-semibold text-violet-700">Now</span>}{d.name} · {people.length} {people.length === 1 ? 'person' : 'people'}</p>
+                <p className="truncate text-xs text-ink-500">{d.place} · {depRange(d.from_day, d.to_day)} · {days} {days === 1 ? 'day' : 'days'} · DA {money(d.da)} a day</p>
+                <p className="truncate text-xs text-ink-600">{people.join(', ')}</p>
+              </div>
+              <span className={`badge shrink-0 whitespace-nowrap ${over ? 'bg-slate-100 text-slate-900' : 'bg-green-100 text-green-900'}`}>{over ? 'Ended' : 'Approved'}</span>
+              {d.letter_path && <button type="button" className={btn} onClick={() => void openLetter(d)}><FileText className="h-3.5 w-3.5" /> Letter</button>}
+            </div>
+          )
+        })}</div>
+      </>}
       {form && <DutyForm manager={manager} team={form === 'assign' ? team : undefined} onClose={() => setForm(null)} onSent={refresh} />}
       {quit && <DutyWithdraw d={quit} title="Ask to withdraw" yes={`Send to ${manager}`} onClose={() => setQuit(null)}
         onSend={async (from, why) => { await rpc('te_duty_ask_withdraw', { p_id: quit.id, p_from: from, p_note: why }); await refresh(); await ask.alert(`Sent to ${manager}`, quit.name, 'success') }} />}
