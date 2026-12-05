@@ -1,6 +1,6 @@
 import { toJpegIfHeic } from '../lib/heic'
 import { useMemo, useRef, useState } from 'react'
-import { FileText, MapPin, Send, ShieldCheck, Upload, X } from 'lucide-react'
+import { FileSpreadsheet, FileText, MapPin, Send, ShieldCheck, Upload, X } from 'lucide-react'
 import PlacePicker from '@/components/PlacePicker'
 import type { Place } from '@/lib/claims'
 import Dialog from '@/components/Dialog'
@@ -28,6 +28,27 @@ export default function DutyForm({ manager, team, onClose, onSent }: { manager?:
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<{ text: string; n: number } | null>(null)
   const pick = useRef<HTMLInputElement>(null)
+  const xl = useRef<HTMLInputElement>(null)
+  const [xlNote, setXlNote] = useState('')
+  const readXl = async (f: File) => {
+    setXlNote('')
+    try {
+      const { default: ExcelJS } = await import('exceljs')
+      const wb = new ExcelJS.Workbook()
+      await wb.xlsx.load(await f.arrayBuffer())
+      const codes = new Set<string>()
+      wb.worksheets[0]?.eachRow(row => row.eachCell(c => {
+        const v = String(c.text ?? '').trim().toUpperCase()
+        if (/^E\d+$/.test(v)) codes.add(v)
+      }))
+      if (!codes.size) return setXlNote('No E-codes in the file')
+      const byCode = new Map((team ?? []).map(p => [p.ecode.toUpperCase(), p]))
+      const add = [...codes].map(c => byCode.get(c)).filter((p): p is TeamPerson => !!p)
+      const missing = [...codes].filter(c => !byCode.has(c))
+      setPeople(x => [...x, ...add.filter(p => !x.some(y => y.id === p.id))])
+      if (missing.length) setXlNote(`Not in your team: ${missing.join(', ')}`)
+    } catch { setXlNote('Could not read the file') }
+  }
   const fail = (text: string) => setErr(x => ({ text, n: (x?.n ?? 0) + 1 }))
   const found = useMemo(() => {
     const s = q.trim().toLowerCase()
@@ -100,10 +121,14 @@ export default function DutyForm({ manager, team, onClose, onSent }: { manager?:
         {assign && (
           <div>
             <span className="label">People</span>
-            <div className="relative mt-1">
-              <input className="input h-11 w-full" value={q} placeholder="Name/E-code" onChange={e => setQ(e.target.value)} />
+            <div className="relative mt-1 flex gap-2">
+              <input className="input h-11 min-w-0 flex-1" value={q} placeholder="Name/E-code" onChange={e => setQ(e.target.value)} />
+              <button type="button" className="btn-secondary h-11 shrink-0 gap-1.5 px-3" onClick={() => xl.current?.click()}>
+                <FileSpreadsheet className="h-4 w-4" />Excel
+              </button>
+              <input ref={xl} type="file" accept=".xlsx" hidden onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) readXl(f) }} />
               {found.length > 0 && (
-                <div className="absolute left-0 right-0 z-20 mt-1 max-h-60 overflow-auto rounded-xl border border-ink-200 bg-surface py-1 shadow-lg">
+                <div className="absolute left-0 right-0 top-full z-20 mt-1 max-h-60 overflow-auto rounded-xl border border-ink-200 bg-surface py-1 shadow-lg">
                   {found.map(p => (
                     <button key={p.id} type="button" onPointerDown={e => { e.preventDefault(); setPeople(x => [...x, p]); setQ('') }}
                       className="block w-full px-3 py-2 text-left text-sm text-ink-800 hover:bg-ink-50">{p.name} <span className="text-ink-500">({p.ecode})</span></button>
@@ -111,6 +136,7 @@ export default function DutyForm({ manager, team, onClose, onSent }: { manager?:
                 </div>
               )}
             </div>
+            {xlNote && <p className="mt-1 text-xs text-cyrixRed-700">{xlNote}</p>}
             {people.length > 0 && (
               <div className="mt-2 space-y-1.5">
                 {people.map(p => (
