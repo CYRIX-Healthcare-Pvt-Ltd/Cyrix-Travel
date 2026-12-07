@@ -331,7 +331,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
   }, [data.routes, d.rides]) // eslint-disable-line react-hooks/exhaustive-deps
   // Another way of measuring (road, rail, air): the old km goes at once, so a bike never shows the track's km while the road's is fetched.
   const setMode = (id: string, mode: Ride['mode']) =>
-    setD(x => ({ ...x, rides: x.rides.map(r => (r.id !== id ? r : { ...r, mode, ...(kmWay(mode) !== kmWay(r.mode) ? { map_km: null } : {}) })) }))
+    setD(x => ({ ...x, rides: x.rides.map(r => (r.id !== id ? r : { ...r, mode, mode_unset: false, ...(kmWay(mode) !== kmWay(r.mode) ? { map_km: null } : {}) })) }))
   const refresh = () => { void qc.invalidateQueries({ queryKey: ['te_claim', c.id] }); void qc.invalidateQueries({ queryKey: ['te_with_check', c.id] }) }
   const withCheck = useWithCheck(c.id)
   const firstDay = c.month.slice(0, 8) + '01'
@@ -398,6 +398,58 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
     void placed(r.id, 'from', startPlace)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [firstId, startPlace?.name, startPlace?.lat, startPlace?.lng])
+
+  /*
+    Fill rides from photos (the user, 7 Dec: "can we do automatic fill if visit photo is already taken?"; test logins
+    first): on a day with no rides yet, one press makes every ride — Start my day, each visit photo in the order taken,
+    End my day — with From and To filled and the road's km. Mode and purpose are left to choose on each ride ("mode and
+    purpose should be select, not default"); Save waits for them. Two photos in a row within the photo distance are one
+    stop. A place with no photo goes in with Add a stop between two rides.
+  */
+  const fillOn = isTestLogin(c.ecode) && !!setup?.on
+  const [filling, setFilling] = useState(false)
+  const stopsFromPhotos = () => {
+    const stops: Array<{ lat: number; lng: number; place: string | null }> = []
+    for (const p of dayPhotos) {
+      const last = stops[stops.length - 1]
+      if (last && distanceKm(last, p) * 1000 <= (setup?.near_m ?? 300)) continue
+      stops.push({ lat: p.lat, lng: p.lng, place: p.place })
+    }
+    return stops
+  }
+  const fillRides = async () => {
+    setFilling(true)
+    try {
+      const stops = await Promise.all(stopsFromPhotos().map(async p => {
+        const known = await rpc<string | null>('te_place_at', { p_lat: p.lat, p_lng: p.lng }).catch(() => null)
+        return { place: { name: known ?? ((p.place ?? '').split(',')[0].trim() || 'Visit photo'), lat: p.lat, lng: p.lng } as Place, named: !known }
+      }))
+      const first = startPlace ?? stops.shift()?.place ?? null
+      if (!first) return
+      const ends = [...stops, ...(endPlace && (!stops.length || distanceKm(stops[stops.length - 1].place, endPlace) > 0.05) ? [{ place: endPlace, named: false }] : [])]
+      const project = carry().project
+      let from = first
+      const rides: Ride[] = ends.map(e => {
+        const r: Ride = { ...blankRide(from, { purpose: null, project }), to_name: e.place.name, to_lat: e.place.lat, to_lng: e.place.lng, to_named: e.named, mode_unset: true }
+        from = e.place
+        return r
+      })
+      set({ rides })
+      await Promise.all(rides.map(async r => {
+        const road = await roadKm({ name: '', lat: r.from_lat!, lng: r.from_lng! }, { name: '', lat: r.to_lat!, lng: r.to_lng! }, r.mode)
+        setRide(r.id, { map_km: road?.km ?? null })
+      }))
+    } finally { setFilling(false) }
+  }
+  const stopFor = useRef<{ ride: string; next: string } | null>(null)
+  const addStop = (i: number) => {
+    const nx = d.rides[i]
+    const from = nx.from_lat != null ? { name: nx.from_name!, lat: nx.from_lat, lng: nx.from_lng! } : null
+    const nr: Ride = { ...blankRide(from, { purpose: null, project: nx.project ?? carry().project }), mode_unset: true }
+    stopFor.current = { ride: nr.id, next: nx.id }
+    set({ rides: [...d.rides.slice(0, i), nr, ...d.rides.slice(i)] })
+    setPicking({ ride: nr.id, end: 'to' })
+  }
 
   // The hotel of the night, found from its voucher: one tap for the ride to it, or from it (the user, 21 Oct).
   const [stayAt, setStayAt] = useState<(Place & { label: string }) | null>(null)
@@ -531,6 +583,15 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
     // The km box holding the old road's km takes the new road's.
     if (r.map_km != null && r.claimed_km === r.map_km) autoKm.current.set(r.id, (autoKm.current.get(r.id) ?? new Set<number>()).add(r.map_km))
     if (end === 'to') void chainNext(rideId, { lat: r.to_lat, lng: r.to_lng }, p)
+    // A stop added between two rides: the ride after it now starts where the stop is (the user, 7 Dec).
+    if (end === 'to' && stopFor.current?.ride === rideId) {
+      const nx = latest.current.rides.find(x => x.id === stopFor.current!.next)
+      stopFor.current = null
+      if (nx) {
+        setRide(nx.id, { from_name: p.name, from_lat: p.lat, from_lng: p.lng, map_km: null })
+        if (nx.to_lat != null) void roadKm(p, { name: '', lat: nx.to_lat, lng: nx.to_lng! }, nx.mode).then(road => setRide(nx.id, { map_km: road?.km ?? null }))
+      }
+    }
     // A ride to home is for Home, one to the work location for Office (the user, 30 Oct); another can still be chosen.
     const goal = end !== 'to' ? undefined
       : near(home, p.lat, p.lng) ? data.purposes.find(x => /home/i.test(x))
@@ -690,6 +751,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
   if (outKm != null && outKm < 100 && String(d.da_kind ?? '').startsWith('aurum')) blockers.push({ text: `Only ${Math.round(outKm)} km from home by road: local travel, choose None`, to: 'day-da' })
   for (const [i, r] of d.rides.entries()) {
     const n = `ride ${i + 1}`, to = 'ride-' + r.id, m = MODES[r.mode]
+    if (r.mode_unset) { blockers.push({ text: `Choose the mode of ${n}`, to }); if (!r.purpose) blockers.push({ text: `Choose the purpose of ${n}`, to }); continue }
     if (r.from_lat == null || r.to_lat == null) blockers.push({ text: `Pick the from and to of ${n} on the map`, to })
     const stays = r.from_lat != null && r.to_lat != null && distanceKm({ lat: r.from_lat, lng: r.from_lng! }, { lat: r.to_lat, lng: r.to_lng! }) < 0.15
     if (stays) blockers.push({ text: `${n[0].toUpperCase() + n.slice(1)} starts and ends at ${(r.to_name ?? '').split(',')[0]}: change its To`, to })
@@ -923,6 +985,13 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
                   // "Ride 1" and the bin sit on the card's top border, so the places get the full width (the user, 18 Nov: B).
                   <div key={r.id} id={'ride-' + r.id} className={`relative scroll-mt-32 rounded-xl border p-3 pt-4 transition-shadow ride-edge ${i === 0 ? 'mt-4' : '!mt-6'}`} style={{ '--rc': m.color } as CSSProperties}>
                     <span className="absolute -top-2.5 left-3 bg-surface px-1.5 text-sm font-semibold leading-5" style={{ color: m.color }}>Ride {i + 1}</span>
+                    {/* A place with no photo between two rides (the user, 7 Dec; test logins first). */}
+                    {fillOn && i > 0 && d.rides[i - 1].to_lat != null && (
+                      <button type="button" onClick={() => addStop(i)}
+                        className="absolute -top-3 left-1/2 inline-flex -translate-x-1/2 items-center gap-1 rounded-full border border-ink-200 bg-surface px-2.5 py-0.5 text-xs font-semibold text-ink-600 hover:bg-ink-100">
+                        <Plus className="h-3 w-3" /> Add a stop
+                      </button>
+                    )}
                     <button type="button" className="absolute -top-3.5 right-3 grid h-7 w-7 place-items-center rounded-full border border-ink-200 bg-surface text-ink-400 transition-colors duration-150 hover:border-cyrixRed-200 hover:bg-cyrixRed-50 hover:text-cyrixRed-700 focus-visible:border-cyrixRed-200 focus-visible:text-cyrixRed-700 active:scale-95" aria-label="Remove ride" onClick={() => void removeRide(r.id)}><Trash2 className="h-3.5 w-3.5" /></button>
                     <div className="space-y-1.5">{placeBtn('from', r.from_name)}
                       {i === 0 && noProof && (
@@ -949,7 +1018,8 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
                         )
                       })()}</div>
                     <div className="mt-2.5 flex flex-wrap items-center gap-x-1.5 gap-y-2 sm:gap-x-2">
-                      <ModePicker value={r.mode} onChange={code => setMode(r.id, code)} blocked={code => outOfPolicy(code, rule, data.vehicles, d.day ?? undefined)} hidden={code => (code === 'walk' || code === 'with') && !walkFor(isTestLogin(c.ecode))} />
+                      <ModePicker value={r.mode_unset ? null : r.mode} onChange={code => setMode(r.id, code)} blocked={code => outOfPolicy(code, rule, data.vehicles, d.day ?? undefined)} hidden={code => (code === 'walk' || code === 'with') && !walkFor(isTestLogin(c.ecode))} />
+                      {r.mode_unset ? null : <>
                       {m.perKm ? (
                         <span className="relative min-w-[4.75rem] max-w-[8rem] flex-1">
                           <input type="number" inputMode="decimal" min={0} step="0.1" aria-label="Km" value={r.claimed_km ?? ''} placeholder="0"
@@ -988,6 +1058,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
                         onTicket={(rt, mode, refs) => void fillFromTicket(r.id, rt, mode, refs)} onChange={refresh} />}
                       {/* The amount only where it is not the fare itself: km x rate. */}
                       {m.perKm && <span className="ml-auto text-base font-semibold text-ink-900">{commute(r) && <span className="mr-1.5 text-xs font-medium text-ink-500">Home ↔ Work</span>}{money(paid(r))}</span>}
+                      </>}
                     </div>
                     {/* In a colleague's vehicle (te_0186): who paid, and whether their claim has the ride. */}
                     <WithLine rideId={r.id} check={withCheck.data} live={r.mode === 'with' ? { ...r, day: d.day } : undefined} />
@@ -1178,6 +1249,16 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
                 )
               })}
               {/* Hidden while the last ride ends at End my day: its To opens for a stop in between (the user, 29 Nov). */}
+              {fillOn && d.rides.length === 0 && dayPhotos.length > 0 && (
+                <button type="button" disabled={filling} onClick={() => void fillRides()}
+                  className="btn-lift flex w-full items-center gap-3 rounded-xl border-2 border-violet-400 bg-violet-50 p-3 text-left hover:bg-violet-100 disabled:opacity-70 dark:bg-violet-500/10">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-violet-600 text-white">{filling ? <Spinner className="h-4 w-4" /> : <Camera className="h-[18px] w-[18px]" />}</span>
+                  <span className="min-w-0">
+                    <span className="block text-sm font-semibold text-violet-800 dark:text-violet-300">Fill rides from photos</span>
+                    <span className="block text-xs text-ink-500">{stopsFromPhotos().length} visit{stopsFromPhotos().length === 1 ? '' : 's'}{startPlace ? ` · from ${startPlace.name.split(',')[0]}` : ''}{endPlace ? ` · to ${endPlace.name.split(',')[0]}` : ''}</span>
+                  </span>
+                </button>
+              )}
               {!endRideId && <button type="button" id="ride-add" className="ride-add btn-lift flex h-12 w-full items-center justify-center gap-2.5 rounded-xl border border-teal-300 bg-teal-50 text-sm font-semibold text-teal-800 hover:bg-teal-100" onClick={() => {
                 const last = d.rides[d.rides.length - 1]
                 const miss = !last ? null : last.to_lat == null ? 'to' : !last.purpose ? 'purpose' : photoNeeded(last) && !last.photo_skip?.trim() ? 'photo' : null

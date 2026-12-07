@@ -157,6 +157,8 @@ export interface Ride {
   to_name: string | null; to_lat: number | null; to_lng: number | null
   /** An end the map does not have, named by hand: learned for everyone once the day is saved (te_0071). Not stored. */
   from_named?: boolean; to_named?: boolean
+  /** Made by Fill rides from photos and its mode not chosen yet (the user, 7 Dec): Save waits for it. Not stored. */
+  mode_unset?: boolean
   claimed_km: number | null; map_km: number | null; fare: number | null; amount?: number; note?: string | null
   /** Google's own road km when the engineer picked another of its roads (te_0162); empty when Google's was kept. */
   route_km?: number | null
