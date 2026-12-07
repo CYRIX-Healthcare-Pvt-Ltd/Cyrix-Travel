@@ -22,7 +22,7 @@ import { useMyAdvances } from '@/lib/advances'
 // No Last month (the user, 19 Oct): Custom reaches any month.
 // Expense breakdown (the user, 26 Oct: "by kind? not good, name something with expense"): each kind its own colour
 // and picture ("make this more attractive, looks plain").
-const KIND_LOOK = {
+export const KIND_LOOK = {
   Travel: { icon: Navigation, color: '#0284C7', onDark: '#38BDF8' },
   DA: { icon: HandCoins, color: '#059669', onDark: '#34D399' },
   'Room stay': { icon: BedDouble, color: '#7C3AED', onDark: '#A78BFA' },

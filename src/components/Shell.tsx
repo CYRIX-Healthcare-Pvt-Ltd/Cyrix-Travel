@@ -2,7 +2,7 @@ import { Outlet } from 'react-router-dom'
 import HomeGate from '@/components/HomeGate'
 import Bell from '@/components/Bell'
 import FeedbackButton from '@/components/Feedback'
-import { BarChart3, Building2, Camera, ClipboardCheck, IdCard, ReceiptText, Settings2 } from 'lucide-react'
+import { BarChart3, Building2, Camera, ClipboardCheck, IdCard, Landmark, ReceiptText, Settings2 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { useInbox } from '@/lib/claims'
 import { useAdvanceInbox } from '@/lib/advances'
@@ -20,7 +20,7 @@ import WaitingPhotos from '@/components/WaitingPhotos'
  * Travel's own bell and feedback buttons are Travel's.
  */
 export default function Shell() {
-  const { employee, isAdmin, isDesk, signOut } = useAuth()
+  const { employee, isAdmin, isDesk, isFinance, signOut } = useAuth()
   const { data: inbox } = useInbox()
   // Claims and advances of other people's that wait on this person: as manager, coordinator or Travel Desk.
   const { data: advances } = useAdvanceInbox()
@@ -43,6 +43,7 @@ export default function Shell() {
     { to: '/profile', label: 'My profile', short: 'Profile', icon: IdCard, tone: 'teal' },
     // The Travel Desk's MakeMyTrip report (te_0042).
     ...(isDesk || isAdmin ? [{ to: '/bookings', label: 'Bookings', short: 'Bookings', icon: Building2, tone: 'sky' as Tone }] : []),
+    ...(isFinance || isAdmin ? [{ to: '/finance', label: 'Finance', short: 'Finance', icon: Landmark, tone: 'violet' as Tone }] : []),
     ...(isAdmin ? [{ to: '/policy', label: 'Travel policy', short: 'Policy', icon: Settings2, tone: 'violet' as Tone }] : []),
   ]
 

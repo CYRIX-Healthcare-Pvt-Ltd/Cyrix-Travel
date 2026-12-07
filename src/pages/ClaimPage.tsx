@@ -250,7 +250,14 @@ export default function ClaimPage() {
   const checkTitle = c.status === 'with_desk' ? 'Travel Desk check' : c.status === 'with_coordinator' ? 'Coordinator check' : 'Manager check'
   return (
     <div className={`space-y-4 ${c.can_decide ? 'pb-20 lg:pb-16' : ''}`}>
-      <Link to={c.mine ? '/claims' : '/approvals'} className="inline-flex items-center gap-1 text-sm text-ink-500 hover:text-ink-800"><ArrowLeft className="h-4 w-4" /> {c.mine ? 'My claims' : 'Approvals'}</Link>
+      {/* Opened from Finance, back goes there, or to the person's page it came through (the user, 7 Dec). */}
+      {(() => {
+        const from = (window.history.state?.usr ?? null) as { from?: string; person?: string; name?: string } | null
+        const fin = !c.mine && from?.from === 'finance'
+        const to = fin ? from!.person ?? '/finance' : c.mine ? '/claims' : '/approvals'
+        const label = fin ? (from!.person ? from!.name ?? 'Back' : 'Finance') : c.mine ? 'My claims' : 'Approvals'
+        return <Link to={to} state={fin ? { from: 'finance' } : undefined} className="inline-flex items-center gap-1 text-sm text-ink-500 hover:text-ink-800"><ArrowLeft className="h-4 w-4" /> {label}</Link>
+      })()}
 
       {/* ---- header, a stripe and a wash of its status's colour (the user, 19 Oct: "emphasis colour for this container") ---- */}
       <div className={`card ${c.mine ? `${c.status === 'with_manager' ? 'px-4 py-3' : 'flex items-center justify-between gap-3 px-4 py-3'}` : 'p-4'}`} style={{ borderLeft: `4px solid ${HEAD[c.status] ?? HEAD.draft}`, background: `linear-gradient(90deg, ${HEAD[c.status] ?? HEAD.draft}1F, transparent 70%)` }}>

@@ -76,9 +76,10 @@ export default function Inbox() {
     them, and opens first (te_0099; the user, 3 Nov: "this smitha has reportees also … how to only take here teams?",
     "default for admin should be my team").
   */
-  const { isDesk, isAdmin } = useAuth()
-  const { data: team } = useQuery({ queryKey: ['te_my_team'], enabled: isDesk || isAdmin, staleTime: 10 * 60_000, queryFn: () => rpc<string[]>('te_my_team') })
-  const both = (isDesk || isAdmin) && !!team?.length
+  // Finance (te_0197) sees everyone's claims too, view only, so it gets the same My team | Everyone switch.
+  const { isDesk, isAdmin, isFinance } = useAuth()
+  const { data: team } = useQuery({ queryKey: ['te_my_team'], enabled: isDesk || isAdmin || isFinance, staleTime: 10 * 60_000, queryFn: () => rpc<string[]>('te_my_team') })
+  const both = (isDesk || isAdmin || isFinance) && !!team?.length
   const [scope, setScopeState] = useState<'team' | 'all'>(() => { try { return sessionStorage.getItem('te.approvals.scope') === 'all' ? 'all' : 'team' } catch { return 'team' } })
   const setScope = (v: 'team' | 'all') => { setScopeState(v); try { sessionStorage.setItem('te.approvals.scope', v) } catch { /* only a convenience */ } }
   const inScope = (id: string) => !both || scope === 'all' || team!.includes(id)

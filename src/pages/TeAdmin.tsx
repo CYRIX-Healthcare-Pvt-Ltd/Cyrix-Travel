@@ -394,20 +394,55 @@ function Coordinators({ list, centres, call }: { list: AdminData['coordinators']
   )
 }
 
+/*
+  The Travel Desk tab gives both desk roles, ticked per person (the user, 7 Dec: "add in travel desk tab itself ...
+  check box, can have multiple roles"): Travel Desk approves at the desk step; Finance (te_0197) sees the whole
+  company's money and every claim, view only. A person with neither ticked leaves the list.
+*/
 function Desk({ list, call }: { list: AdminData['desk']; call: Call }) {
   const [e, setE] = useState('')
+  const [want, setWant] = useState({ desk: true, finance: false })
+  const [err, setErr] = useState<{ at: string; text: string } | null>(null)
+  const { data: fin, refetch } = useQuery({ queryKey: ['te_finance_people'], queryFn: () => rpc<Array<{ ecode: string; name: string }>>('te_finance_people') })
+  const people = [...new Map([...list, ...(fin ?? [])].map(p => [p.ecode, p.name])).entries()]
+    .map(([ecode, name]) => ({ ecode, name, desk: list.some(x => x.ecode === ecode), finance: (fin ?? []).some(x => x.ecode === ecode) }))
+    .sort((x, y) => x.name.localeCompare(y.name))
+  const set = async (ecode: string, role: 'desk' | 'finance', on: boolean, at: string) => {
+    setErr(null)
+    const f = await call(role === 'desk' ? 'te_set_desk' : 'te_set_finance', { p_ecode: ecode, p_on: on }, 'Saved.', true)
+    if (role === 'finance') void refetch()
+    if (f) setErr({ at, text: f })
+    return !f
+  }
+  const add = async () => {
+    if (!want.desk && !want.finance) { setErr({ at: 'add', text: 'Tick Travel Desk or Finance.' }); return }
+    if (want.desk && !(await set(e, 'desk', true, 'add'))) return
+    if (want.finance && !(await set(e, 'finance', true, 'add'))) return
+    setE('')
+  }
+  const box = 'h-4 w-4 accent-violet-600'
   return (
-    <div className="card space-y-2 p-4">
-      {list.map(p => (
-        <div key={p.ecode} className="flex items-center gap-2 text-sm">
-          <span className="font-medium text-ink-900">{p.name} <span className="text-ink-500">{p.ecode}</span></span>
-          <button type="button" className="btn-icon text-cyrixRed-600" aria-label="Remove" onClick={() => void call('te_set_desk', { p_ecode: p.ecode, p_on: false }, 'Removed.')}><Trash2 className="h-4 w-4" /></button>
+    <div className="card space-y-1 p-4">
+      <div className="grid grid-cols-[1fr_5.5rem_5rem] gap-2 border-b border-ink-100 pb-2 text-xs font-semibold uppercase tracking-wide text-ink-500">
+        <span>Person</span><span className="text-center">Travel Desk</span><span className="text-center">Finance</span>
+      </div>
+      {people.map(p => (
+        <div key={p.ecode}>
+          <div className="grid grid-cols-[1fr_5.5rem_5rem] items-center gap-2 py-1.5 text-sm">
+            <span className="min-w-0 truncate font-medium text-ink-900">{p.name} <span className="text-ink-500">{p.ecode}</span></span>
+            <label className="flex justify-center"><input type="checkbox" className={box} checked={p.desk} aria-label={`Travel Desk for ${p.name}`} onChange={x => void set(p.ecode, 'desk', x.target.checked, p.ecode)} /></label>
+            <label className="flex justify-center"><input type="checkbox" className={box} checked={p.finance} aria-label={`Finance for ${p.name}`} onChange={x => void set(p.ecode, 'finance', x.target.checked, p.ecode)} /></label>
+          </div>
+          {err?.at === p.ecode && <p className="pb-1 text-xs text-cyrixRed-600">{err.text}</p>}
         </div>
       ))}
-      <div className="flex gap-2 pt-2">
+      <div className="flex flex-wrap items-center gap-3 pt-3">
         <input className="input w-40" placeholder="E-code" value={e} onChange={x => setE(x.target.value)} />
-        <button type="button" className="btn-secondary" disabled={!e.trim()} onClick={() => { void call('te_set_desk', { p_ecode: e, p_on: true }, 'Added to the Travel Desk.'); setE('') }}>Add</button>
+        <label className="flex items-center gap-1.5 text-sm text-ink-700"><input type="checkbox" className={box} checked={want.desk} onChange={x => setWant({ ...want, desk: x.target.checked })} /> Travel Desk</label>
+        <label className="flex items-center gap-1.5 text-sm text-ink-700"><input type="checkbox" className={box} checked={want.finance} onChange={x => setWant({ ...want, finance: x.target.checked })} /> Finance</label>
+        <button type="button" className="btn-secondary" disabled={!e.trim()} onClick={() => void add()}>Add</button>
       </div>
+      {err?.at === 'add' && <p className="text-xs text-cyrixRed-600">{err.text}</p>}
     </div>
   )
 }
