@@ -40,6 +40,9 @@ export default function AskVisit({ title, home = false, day, last, ticketLook = 
   const [err, setErr] = useState<string | null>(null)
   const fareBox = useRef<HTMLInputElement>(null)
   const ticketBox = useRef<HTMLInputElement>(null)
+  const saveRow = useRef<HTMLDivElement>(null)
+  // On a phone the Save (and a ticket box) sit below the fold: bring them up once the purpose is picked.
+  const showSave = () => window.setTimeout(() => saveRow.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }), 60)
   const project = setup?.project ?? null
   const purposes = alphabetical(setup?.purposes ?? [], p => p)
   const homePurpose = purposes.find(p => /home/i.test(p)) ?? null
@@ -113,7 +116,7 @@ export default function AskVisit({ title, home = false, day, last, ticketLook = 
                 {purposes.map(p => {
                   const look = purposeLook(p), I = look.icon, on = purpose === p
                   return (
-                    <button key={p} type="button" aria-pressed={on} onClick={() => { setPurpose(p); setErr(null) }}
+                    <button key={p} type="button" aria-pressed={on} onClick={() => { setPurpose(p); setErr(null); showSave() }}
                       className={`flex h-11 items-center gap-2 rounded-lg border px-2 text-left text-sm font-semibold leading-tight ${on ? `border-transparent ${TONE_CLASS[look.tone]}` : 'border-ink-200 text-ink-800 hover:bg-ink-100'}`}
                       style={on ? { boxShadow: '0 0 0 2px currentColor' } : undefined}>
                       <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-md ${TONE_SOFT[look.tone]}`}><I className="h-3.5 w-3.5" /></span>
@@ -136,7 +139,7 @@ export default function AskVisit({ title, home = false, day, last, ticketLook = 
                         aria-label={k ? `Ticket ID ${k + 1}` : 'Ticket ID'} placeholder={k ? `Ticket ID ${k + 1}` : 'Ticket ID'} value={t}
                         onFocus={() => setTyping(k)}
                         onChange={e => { const v = e.target.value; setTickets(x => x.map((y, i) => (i === k ? v : y))); setErr(null) }}
-                        onBlur={() => { setTyping(null); if (id !== t) setTickets(x => x.map((y, i) => (i === k ? id : y))) }} />
+                        onBlur={() => { setTyping(null); if (id !== t) setTickets(x => x.map((y, i) => (i === k ? id : y))); showSave() }} />
                     </label>
                     {wrong && <p className="mt-1 text-xs font-medium text-cyrixRed-700">{wrong}</p>}
                     {ticketLook && typing !== k && !wrong && id && <TicketLookup ticket={id} day={day} project={project} />}
@@ -151,7 +154,7 @@ export default function AskVisit({ title, home = false, day, last, ticketLook = 
             </div>
           )}
         </>}
-        <div className="flex items-center gap-3 pt-1">
+        <div ref={saveRow} className="flex items-center gap-3 pt-1">
           <span className="min-w-0 flex-1 text-right text-xs font-medium text-cyrixRed-700">{err}</span>
           <button type="button" className="btn-primary btn-go h-11 shrink-0 px-6 text-base" disabled={busy || isLoading} onClick={() => void save(check(mode, why, fare, tickets))}>
             {busy && <Spinner className="h-4 w-4" />} Save
