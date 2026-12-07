@@ -406,7 +406,8 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
     purpose should be select, not default"); Save waits for them. Two photos in a row within the photo distance are one
     stop. A place with no photo goes in with Add a stop between two rides.
   */
-  const fillOn = isTestLogin(c.ecode) && !!setup?.on
+  // For everybody since 7 Dec (the user: "make it live for everyone").
+  const fillOn = !!setup?.on
   const [filling, setFilling] = useState(false)
   const stopsFromPhotos = () => {
     const stops: Array<{ lat: number; lng: number; place: string | null }> = []
