@@ -227,7 +227,8 @@ export function useDayReady() {
   const nav = useNavigate()
   const ask = useAsk()
   const { employee } = useAuth()
-  const on = isTestLogin(employee?.ecode)
+  // The ride-home question and the ready day: everybody from 8 Dec (the user, 7 Dec).
+  const on = isTestLogin(employee?.ecode) || new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10) >= '2026-12-08'
   const [asking, setAsking] = useState<{ day: string; home: boolean; title: string } | null>(null)
   const saidEnded = (d: string) => {
     const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10)

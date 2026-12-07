@@ -64,12 +64,14 @@ export default function VisitPhotos() {
   const [cols, setCols] = useState<Cols>(keptCols)
   // Asked as each photo is saved (te_0200): test logins first.
   const { employee } = useAuth()
-  const askOn = isTestLogin(employee?.ecode)
+  // Everybody from 8 Dec (the user, 7 Dec: "questions also for all from 2mrw"); the ticket lookup stays test logins only.
+  const tester = isTestLogin(employee?.ecode)
+  const askOn = tester || todayIso() >= '2026-12-08'
   // The questions' lists ready before the camera, so they show at once (and with no signal).
   useAskSetup(askOn)
   const dayReady = useDayReady()
   // Photo button above the bottom bar on phones: test logins now, everybody from 8 Dec (the user, 7 Dec).
-  const photoLow = askOn || todayIso() >= '2026-12-08'
+  const photoLow = askOn
   const [asking, setAsking] = useState<{ path: string; day: string; title: string; last: PhotoAnswer | null } | null>(null)
   const photoDone = (text: string, q: boolean, at?: { lat: number; lng: number; place: string | null; path?: string }) => {
     const day = typeof camera === 'string' ? camera : todayIso()
@@ -240,7 +242,7 @@ export default function VisitPhotos() {
       {photoLow && myDay && !mustStart && !ended && <div className="h-16 lg:hidden" aria-hidden="true" />}
       {camera && <VisitCamera forDay={typeof camera === 'string' ? camera : null} onClose={() => setCamera(false)} onDone={photoDone} />}
       {dayReady.popup}
-      {asking && <AskVisit title={asking.title} day={asking.day} last={asking.last} ticketLook={askOn}
+      {asking && <AskVisit title={asking.title} day={asking.day} last={asking.last} ticketLook={tester}
         onSave={async a => {
           await answerPhoto(asking.path, a)
           keepLast(asking.day, a); setAsking(null)
