@@ -2,10 +2,13 @@ import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@/contexts/AuthContext'
 import { initialsOf } from '@/components/Avatar'
+import { bandOf } from '@/components/MyKmCard'
 import { claimIssues } from '@/pages/ClaimPage'
 import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router-dom'
 import AdvanceApprovals from '@/components/AdvanceApprovals'
 import DeputationApprovals from '@/components/DeputationApprovals'
+import DutyApprovals from '@/components/DutyApprovals'
+import { useDutyInbox } from '@/lib/duty'
 import { VehicleInbox } from '@/components/VehicleApprovals'
 import { useVehicleInbox } from '@/lib/vehicles'
 import { useDepInbox } from '@/lib/deputation'
@@ -90,11 +93,16 @@ export default function Inbox() {
   // Claims, or advances (te_0063): the bell's advance messages open ?view=advances.
   const [params, setParams] = useSearchParams()
   // Deputations too (te_0075): the bell's deputation messages open ?view=deputation.
-  const view = params.get('view') === 'advances' ? 'advances' : params.get('view') === 'deputation' ? 'deputation' : params.get('view') === 'vehicle' ? 'vehicle' : 'claims'
+  const view = params.get('view') === 'advances' ? 'advances' : params.get('view') === 'deputation' ? 'deputation' : params.get('view') === 'vehicle' ? 'vehicle' : params.get('view') === 'duty' ? 'duty' : 'claims'
   const { data: vehicles } = useVehicleInbox()
   const { data: advances } = useAdvanceInbox()
   const { data: deputations } = useDepInbox()
-const switches: Array<readonly [string, string, number]> = [['claims', 'Claims', (data ?? []).filter(c => c.waiting).length] as const,    ...((advances ?? []).length ? [['advances', 'Advances', advances!.filter(a => a.waiting).length] as const] : []),    ...((deputations ?? []).length ? [['deputation', 'Deputation', deputations!.filter(x => x.waiting).length] as const] : []),    ...((vehicles ?? []).length ? [['vehicle', 'Vehicle', vehicles!.filter(x => x.waiting).length] as const] : [])]
+  const { data: duties } = useDutyInbox()
+  // Each person's face and this month's km band for the ring (te_0196; the user, 4 Dec).
+  const ids = [...new Set((data ?? []).map(c => c.employee_id))].sort()
+  const { data: faces } = useQuery({ queryKey: ['te_people_km', ids.join()], enabled: ids.length > 0, staleTime: 10 * 60_000,
+    queryFn: async () => new Map((await rpc<Array<{ employee_id: string; avatar: string | null; pct: number | null }>>('te_people_km', { p_ids: ids }) ?? []).map(x => [x.employee_id, x])) })
+const switches: Array<readonly [string, string, number]> = [['claims', 'Claims', (data ?? []).filter(c => c.waiting).length] as const,    ...((advances ?? []).length ? [['advances', 'Advances', advances!.filter(a => a.waiting).length] as const] : []),    ...((deputations ?? []).length ? [['deputation', 'Deputation', deputations!.filter(x => x.waiting).length] as const] : []),    ...((vehicles ?? []).length ? [['vehicle', 'Vehicle', vehicles!.filter(x => x.waiting).length] as const] : []),    ...(duties && (duties.items.length || duties.team.length) ? [['duty', 'Special duty', duties.items.filter(x => x.waiting).length] as const] : [])]
   const [approving, setApproving] = useState(false)
   if (isLoading) return <PageLoader />
   const found = (data ?? []).filter(c => inScope(c.employee_id) && find.test(c))
@@ -136,8 +144,14 @@ const switches: Array<readonly [string, string, number]> = [['claims', 'Claims',
     ['Amount', money(shown.reduce((t, c) => t + Number(c.total), 0)), IndianRupee, 'bg-amber-50 ring-amber-200', 'bg-amber-100 text-amber-700'],
   ]
   const Person = ({ p }: { p: typeof people[number] }) => (
-    <Link to={`/approvals/person/${p.id}?tab=${tab}`} className="grid grid-cols-[2.25rem_minmax(0,1fr)_auto_1rem] items-center gap-3 px-4 py-3 hover:bg-ink-100/60 sm:grid-cols-[2.25rem_minmax(0,1fr)_9rem_12rem_7rem_1rem]">
-      <span className="grid h-9 w-9 place-items-center rounded-full bg-teal-100 text-xs font-semibold text-teal-800">{initialsOf(p.name)}</span>
+    <Link to={`/approvals/person/${p.id}?tab=${tab}`} className="card !rounded-xl grid grid-cols-[2.25rem_minmax(0,1fr)_auto_1rem] items-center gap-3 px-3 py-2.5 hover:bg-ink-100/60 sm:!rounded-none sm:!border-0 sm:!shadow-none sm:px-4 sm:py-3 sm:grid-cols-[2.25rem_minmax(0,1fr)_9rem_12rem_7rem_1rem]">
+      {(() => {
+        const f = faces?.get(p.id), ring = f?.pct != null ? bandOf(Number(f.pct)).stroke : null
+        const style = ring ? { boxShadow: `0 0 0 2px ${ring}` } : undefined
+        return f?.avatar
+          ? <img src={f.avatar} alt="" loading="lazy" draggable={false} style={style} className="h-9 w-9 rounded-full bg-ink-100 object-cover" />
+          : <span style={style} className="grid h-9 w-9 place-items-center rounded-full bg-teal-100 text-xs font-semibold text-teal-800">{initialsOf(p.name)}</span>
+      })()}
       <div className="min-w-0">
         <p className="truncate font-medium text-ink-900">{p.name} <span className="text-xs text-ink-500">{p.ecode}</span></p>
         <p className="truncate text-xs text-ink-500">
@@ -176,7 +190,7 @@ const switches: Array<readonly [string, string, number]> = [['claims', 'Claims',
         </div>
         )}
       </div>
-      {view === 'advances' ? <AdvanceApprovals /> : view === 'deputation' ? <DeputationApprovals /> : view === 'vehicle' ? <VehicleInbox /> : <>
+      {view === 'advances' ? <AdvanceApprovals /> : view === 'deputation' ? <DeputationApprovals /> : view === 'vehicle' ? <VehicleInbox /> : view === 'duty' ? <DutyApprovals /> : <>
       {done && <Alert kind="success">{done}</Alert>}
       {error && <Alert kind="error">{(error as Error).message}</Alert>}
       <div className="card flex flex-col gap-2 p-2 lg:flex-row lg:items-center">
@@ -191,26 +205,28 @@ const switches: Array<readonly [string, string, number]> = [['claims', 'Claims',
         </div>
         {(data?.length ?? 0) > 0 && <div className="min-w-0 lg:flex-1">{find.bar()}</div>}
       </div>
-      {shown.length > 0 && (
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-[repeat(4,minmax(0,1fr))_auto_auto]">
+      {(shown.length > 0 || find.active) && (
+        <div className="grid grid-cols-[auto_auto_minmax(0,1fr)] gap-2 sm:grid-cols-[repeat(4,minmax(0,1fr))_auto_auto_auto] lg:grid-cols-[repeat(4,minmax(0,1fr))_auto_auto]">
+          {find.toggle()}
           {strip.map(([l, v, I, tile, dot]) => (
-            <div key={l} className={`flex items-center gap-2.5 rounded-xl px-3 py-2 ring-1 ${tile}`}>
+            // Phones: no figures, the list first (the user, 2 Dec: "in phone dont show that summary").
+            <div key={l} className={`hidden items-center gap-2.5 rounded-xl px-3 py-2 ring-1 sm:flex ${tile}`}>
               <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-full ${dot}`}><I className="h-4 w-4" /></span>
               <div className="min-w-0"><p className="text-xs font-medium text-ink-600">{l}</p><p className="truncate text-base font-semibold tabular-nums text-ink-900">{v}</p></div>
             </div>
           ))}
-          <button type="button" className="btn-lift inline-flex items-center justify-center gap-2 rounded-lg border border-green-600/40 px-3 text-sm font-semibold text-green-700 hover:bg-green-50 col-span-2 h-10 sm:col-span-1 sm:h-auto" onClick={() => void exportApprovals({ file: `Travel approvals - ${TABS.find(([k]) => k === tab)?.[1]}`, heading: `Travel claims · ${TABS.find(([k]) => k === tab)?.[1]}`, rows: shown })}>
-            <FileSpreadsheet className="h-4 w-4" /> Excel
+          <button type="button" aria-label="Excel" disabled={!shown.length} className="btn-lift inline-flex items-center justify-center gap-2 rounded-lg border border-green-600/40 px-3 text-sm font-semibold text-green-700 hover:bg-green-50 disabled:opacity-50 h-10 sm:h-auto" onClick={() => void exportApprovals({ file: `Travel approvals - ${TABS.find(([k]) => k === tab)?.[1]}`, heading: `Travel claims · ${TABS.find(([k]) => k === tab)?.[1]}`, rows: shown })}>
+            <FileSpreadsheet className="h-4 w-4" /><span className="hidden sm:inline">Excel</span>
           </button>
           {approvable.length > 0 && (
-            <button type="button" className="btn-primary btn-go col-span-2 sm:col-span-1 sm:h-auto" onClick={() => setApproving(true)}>
-              <CheckCheck className="h-4 w-4" /> Approve all {approvable.length} · {money(approvable.reduce((t, c) => t + Number(c.total), 0))}
+            <button type="button" className="btn-primary btn-go h-10 whitespace-nowrap px-3 text-sm sm:h-auto" onClick={() => setApproving(true)}>
+              <CheckCheck className="hidden h-4 w-4 sm:block" /> Approve all {approvable.length} · {money(approvable.reduce((t, c) => t + Number(c.total), 0))}
             </button>
           )}
         </div>
       )}
       {/* Approve all is inside each person now (ApprovalPerson). */}
-      {people.length ? <div className="card divide-y divide-ink-100 overflow-hidden shadow-sm">{people.map(p => <Person key={p.id} p={p} />)}</div>
+      {people.length ? <div className="space-y-2 sm:card sm:space-y-0 sm:divide-y sm:divide-ink-100 sm:overflow-hidden sm:shadow-sm">{people.map(p => <Person key={p.id} p={p} />)}</div>
         : <div className="card p-6 text-center text-sm text-ink-500">{find.active ? find.empty : EMPTY[tab]}</div>}
       {approving && <ApproveAll list={approvable} onClose={() => setApproving(false)} />}
       </>}

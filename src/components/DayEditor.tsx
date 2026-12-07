@@ -18,6 +18,7 @@ import BillButton from '@/components/BillButton'
 import ReportButton from '@/components/ReportButton'
 import TicketLookup, { TICKET_TEST, BEMP_TICKET, ticketFor, ticketMismatch } from '@/components/TicketLookup'
 import ModePicker from '@/components/ModePicker'
+import { WithLine, WithPicker, useWithCheck } from '@/components/WithColleague'
 import PickList from '@/components/PickList'
 import { useAsk } from '@/components/Ask'
 import Dialog from '@/components/Dialog'
@@ -29,8 +30,9 @@ import { hotelQueries, ticketQueries, type HotelStay, type TicketRoute } from '@
 import { useAuth } from '@/contexts/AuthContext'
 import {
   autoAfterBike, autoOver, DA_KINDS, DA_LOOKS, daKindsFor, isAurum, expenseIcon, expenseKinds, expenseRole, expenseTone, purposeLook, kmWay, autoDa, districtOf, MODES, daFor, hotelLimit, isBreakdown, km, kmCanReach, kmChanged, kmRange, money, monthName, needsBill, newId,
-  rpc, kmOutFromHome, areaOf, billMatches, billRead, companyOf, dayTotal, distanceKm, lookupPlace, outOfPolicy, rideAmount, roadKm, visitedPlaces, type ClaimData, type ReturnLeg, type Day, type DaKind, type ModeCode, type Place, type Ride, shortExtra, roadBand, mapBand, dayExtra, roadWhyPct, setRoadRules } from '@/lib/claims'
+  rpc, kmOutFromHome, areaOf, billMatches, billRead, companyOf, dayTotal, distanceKm, lookupPlace, outOfPolicy, rideAmount, roadKm, visitedPlaces, type ClaimData, type ReturnLeg, type Day, type DaKind, type ModeCode, type MoreTicket, type Place, type Ride, shortExtra, roadBand, mapBand, dayExtra, roadWhyPct, setRoadRules, walkFor } from '@/lib/claims'
 import { depOn, sameState } from '@/lib/deputation'
+import { dutyOn } from '@/lib/duty'
 
 /*
   One day of the claim (the user, 17 Oct: day cards): when, why, the rides with their places picked
@@ -53,7 +55,7 @@ const blankRide = (from?: Place | null, carry?: Pick<Ride, 'purpose' | 'project'
   purpose: carry?.purpose ?? null, project: carry?.project ?? null, ticket_no: '',
 })
 /** A breakdown ride's ticket ID, from the ticket kept under the ride's id (te_0060). */
-const withTickets = (day: Day): Day => ({ ...day, rides: day.rides.map(r => ({ ...r, ticket_no: r.ticket_no ?? day.tickets.find(t => t.id === r.id)?.ticket_no ?? '', asset_no: r.asset_no ?? day.tickets.find(t => t.id === r.id)?.asset_no ?? '', service_report: r.service_report ?? day.tickets.find(t => t.id === r.id)?.service_report ?? '' })) })
+const withTickets = (day: Day): Day => ({ ...day, rides: day.rides.map(r => ({ ...r, ticket_no: r.ticket_no ?? day.tickets.find(t => t.id === r.id)?.ticket_no ?? '', asset_no: r.asset_no ?? day.tickets.find(t => t.id === r.id)?.asset_no ?? '', service_report: r.service_report ?? day.tickets.find(t => t.id === r.id)?.service_report ?? '', more: r.more ?? day.tickets.filter(t => t.ride_id === r.id && t.id !== r.id).map(t => ({ id: t.id, ticket_no: t.ticket_no, asset_no: t.asset_no ?? '', service_report: t.service_report ?? '' })) })) })
 
 /*
   An amount a bill can fill says so (the user, 26 Oct: management wants people to know attaching a bill fills it in):
@@ -151,7 +153,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
     if (gone.length) refresh()
   }
   const removeRide = async (id: string) => {
-    const n = data.bills.filter(b => b.owner_id === id).length
+    const n = data.bills.filter(b => b.owner_kind !== 'report' && b.owner_id === id).length
     if (n && !(await ask.confirm({ title: 'Remove this ride?', body: `Its ${n === 1 ? 'bill comes' : n + ' bills come'} off too.`, yes: 'Remove', danger: true }))) return
     await dropBills([id])
     set({ rides: latest.current.rides.filter(x => x.id !== id) })
@@ -231,7 +233,9 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
   const dayPurpose = d.rides.find(r => r.purpose && !data.office_purposes.includes(r.purpose))?.purpose ?? d.rides.find(r => r.purpose)?.purpose ?? d.purpose
   // The approved deputation the day is inside (te_0075): its DA, the same for every grade.
   const dep = depOn(data.deputations, d.day), depDa = Number(data.policy.deputation_da ?? 800)
-  const da = daFor(rule, d.da_kind, dayPurpose, data.office_purposes, depDa)
+  // An approved special duty (te_0188): its own DA, wherever the day starts and ends.
+  const duty = d.day ? dutyOn(data.duties, d.day) : null, dutyDa = duty?.da ?? 0
+  const da = daFor(rule, d.da_kind, dayPurpose, data.office_purposes, depDa, dutyDa)
   /*
     Where a new ride's call centre comes from: the last ride of this day, else of the latest earlier day. A day's first
     ride starts on the person's own cost centre (te_0063; the user, 24 Oct: "on add claim, we need defaulty show his
@@ -328,7 +332,8 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
   // Another way of measuring (road, rail, air): the old km goes at once, so a bike never shows the track's km while the road's is fetched.
   const setMode = (id: string, mode: Ride['mode']) =>
     setD(x => ({ ...x, rides: x.rides.map(r => (r.id !== id ? r : { ...r, mode, ...(kmWay(mode) !== kmWay(r.mode) ? { map_km: null } : {}) })) }))
-  const refresh = () => void qc.invalidateQueries({ queryKey: ['te_claim', c.id] })
+  const refresh = () => { void qc.invalidateQueries({ queryKey: ['te_claim', c.id] }); void qc.invalidateQueries({ queryKey: ['te_with_check', c.id] }) }
+  const withCheck = useWithCheck(c.id)
   const firstDay = c.month.slice(0, 8) + '01'
   const monthEnd = new Date(new Date(c.month + 'T00:00:00').getFullYear(), new Date(c.month + 'T00:00:00').getMonth() + 1, 0).toLocaleDateString('en-CA')
   // Never a future date (the user, 17 Oct).
@@ -425,29 +430,43 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
     }
     return ps
   }, [d.rides])
+  /*
+    The places that decide the DA: where the day went, not where it began (the user, 1 Dec: "if i started from out of
+    dist, but my home n visit is in same location then it is not out of district"). Ride 1's From, a ride home, and a
+    ride back to where the day began are left out; a day of only those keeps every place, as before.
+  */
+  const daStops = useMemo(() => {
+    const first = d.rides.find(r => r.from_lat != null)
+    const begun = first ? { lat: first.from_lat!, lng: first.from_lng! } : null
+    const ps: Place[] = d.rides
+      .filter(r => r.to_lat != null && !(r.purpose && /home/i.test(r.purpose)) && !(begun && distanceKm(begun, { lat: r.to_lat!, lng: r.to_lng! }) <= 1))
+      .map(r => ({ name: '', lat: r.to_lat!, lng: r.to_lng! }))
+    return ps.length ? ps : stops
+  }, [d.rides, stops])
   const stay = !!(d.hotel || d.room_by)
   const stopsKey = stops.map(p => `${p.lat.toFixed(3)},${p.lng.toFixed(3)}`).join('|') + (stay ? '|stay' : '')
-  const depKey = dep ? `|dep:${dep.state}:${dep.from_day}:${dep.to_day}` : ''
+  const depKey = (dep ? `|dep:${dep.state}:${dep.from_day}:${dep.to_day}` : '') + (duty ? `|duty:${duty.from_day}:${duty.to_day}` : '')
   const applied = useRef(saved || kept ? stopsKey + depKey : '')
   useEffect(() => {
     if (!stops.length || !homeReady) return
     let live = true
     void (async () => {
-      let k = await autoDa(home, stops, stay), outside: string | null = null
+      let k = await autoDa(home, daStops, stay), outside: string | null = null
       // Inside a deputation, every place in its state gives the deputation DA (the user, 26 Oct: "if the claim is from
       // that state only we can claim in deputation"); one in another state is kept, and the day takes the usual DA.
       if (dep) {
-        for (const p of stops) {
+        for (const p of daStops) {
           const a = await areaOf(p.lat, p.lng)
           if (!sameState(a.state, dep.state)) { outside = [a.district, a.state].filter(Boolean).join(', '); break }
         }
         if (!outside) k = 'deputation'
       }
+      if (duty) { k = 'duty'; outside = null }
       // Aurum: local is within 100 km of base and has no allowance; past it, outstation at actual (the person may
       // choose per diem instead).
       // By road from home since 20 Nov (te_0168): the rides' km out; a day not starting from home keeps the straight line.
       const out = kmOutFromHome(d.rides, home)
-      if (k && k !== 'deputation' && isAurum(rule)) k = (out != null ? out >= 100 : !!home && stops.some(p => distanceKm(home, p) > 100)) ? 'aurum_actual' : 'none'
+      if (k && k !== 'deputation' && k !== 'duty' && isAurum(rule)) k = (out != null ? out >= 100 : !!home && stops.some(p => distanceKm(home, p) > 100)) ? 'aurum_actual' : 'none'
       if (!live || !k) return
       setAuto(k); setOff(outside)
       if (applied.current !== stopsKey + depKey) { applied.current = stopsKey + depKey; set({ da_kind: k }) }
@@ -457,7 +476,9 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
   }, [stopsKey, homeReady, depKey])
   // A new day inside a deputation with no rides yet is a day at the site; a day moved out of it loses that DA.
   useEffect(() => {
-    if (dep && !saved && !kept && !stops.length && d.da_kind === 'none') set({ da_kind: 'deputation' })
+    if (duty && !saved && !kept && !stops.length && d.da_kind === 'none') set({ da_kind: 'duty' })
+    else if (dep && !saved && !kept && !stops.length && d.da_kind === 'none') set({ da_kind: 'deputation' })
+    if (!duty && d.da_kind === 'duty') set({ da_kind: auto && auto !== 'duty' ? auto : 'none' })
     if (!dep && d.da_kind === 'deputation') { set({ da_kind: auto && auto !== 'deputation' ? auto : 'none' }); setOff(null) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [depKey])
@@ -495,7 +516,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
       to Cyrix left "cyrix to cyrix"): offered for removal.
     */
     if (nx.to_lat != null && distanceKm(p, { lat: nx.to_lat, lng: nx.to_lng! }) < 0.15) {
-      const n = data.bills.filter(b => b.owner_id === nx.id).length, at = p.name.split(',')[0]
+      const n = data.bills.filter(b => b.owner_kind !== 'report' && b.owner_id === nx.id).length, at = p.name.split(',')[0]
       if (await ask.confirm({ title: `Remove ride ${i + 2}?`, body: `It now goes from ${at} to ${at}.${n ? ` Its ${n === 1 ? 'bill comes' : n + ' bills come'} off too.` : ''}`, yes: 'Remove', danger: true })) {
         await dropBills([nx.id])
         set({ rides: latest.current.rides.filter(x => x.id !== nx.id) })
@@ -676,11 +697,14 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
     // The band itself is not shown, or everyone types its top (the user, 26 Oct: "dont show them this").
     else if (m.perKm && kmOff(r) && lockedKm(r) == null) blockers.push({ text: googleBand(r) ? `The km of ${n} must be ${km(kmBand(r)!.lo)} to ${km(kmBand(r)!.hi)}` : `The km of ${n} does not match the map (${km(r.map_km)})`, to })
     else if (shotOn && !roadsExtra && needsShot(r, shotBand(data.policy)) && !shotOk(shotOf(r), r)) blockers.push({ text: `Add the Google Maps screenshot of ${n}`, to })
-    if (!m.perKm && r.fare == null) blockers.push({ text: `Type the fare of ${n}`, to })
+    if (!m.perKm && r.mode !== 'walk' && r.mode !== 'with' && r.fare == null) blockers.push({ text: `Type the fare of ${n}`, to })
+    if (r.mode === 'with' && !r.with_id) blockers.push({ text: `Choose the colleague of ${n}`, to })
     if (!r.purpose) blockers.push({ text: `Choose the purpose of ${n}`, to })
     if (!r.project) blockers.push({ text: `Choose the call centre of ${n}`, to })
     if (isBreakdown(r.purpose) && !r.ticket_no?.trim()) blockers.push({ text: `Enter the ticket ID of ${n}`, to })
     if (isAurum(rule) && isBreakdown(r.purpose) && (!r.asset_no?.trim() || !r.service_report?.trim())) blockers.push({ text: `Enter the asset / MPT no. and service report no. of ${n}`, to })
+    if (isBreakdown(r.purpose) && (r.more ?? []).some(t => !t.ticket_no.trim())) blockers.push({ text: `Enter the added ticket ID of ${n}, or remove it`, to })
+    if (isAurum(rule) && isBreakdown(r.purpose) && (r.more ?? []).some(t => !t.asset_no?.trim() || !t.service_report?.trim())) blockers.push({ text: `Enter the asset / MPT no. and service report no. of each ticket of ${n}`, to })
     if (isBreakdown(r.purpose) && ticketMismatch(ticketFor(r.ticket_no, r.project), r.project)) blockers.push({ text: `The ticket of ${n} is not a ${r.project} ticket`, to })
     if (roadWhy(r) && !r.route_why?.trim()) blockers.push({ text: `Write why ${n} took the longer road`, to })
     if (REMARKS_NEEDED.has(r.mode) && !r.note?.trim()) blockers.push({ text: `Write the remarks of ${n} (${m.label.toLowerCase()})`, to })
@@ -738,7 +762,11 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
       ...d.rides.filter(r => isBreakdown(r.purpose) && r.ticket_no?.trim()).map(r => ({
         id: r.id, ticket_no: ticketFor(r.ticket_no, r.project), service_report: r.service_report?.trim() || null, asset_no: r.asset_no?.trim() || null, place: (r.to_name ?? '').split(',')[0].trim() || null, district: distOf.get(r.id) ?? null,
       })),
-      ...d.tickets.filter(t => !rideIds.has(t.id)).map(t => { const r = ends.find(x => placeKey(x.to_name) === placeKey(t.place)); return { ...t, district: r ? distOf.get(r.id) ?? null : null } }),
+      // More tickets on a breakdown ride (te_0179): their own id, the ride's id in ride_id.
+      ...d.rides.filter(r => isBreakdown(r.purpose)).flatMap(r => (r.more ?? []).filter(t => t.ticket_no.trim()).map(t => ({
+        id: t.id, ride_id: r.id, ticket_no: ticketFor(t.ticket_no, r.project), service_report: t.service_report?.trim() || null, asset_no: t.asset_no?.trim() || null, place: (r.to_name ?? '').split(',')[0].trim() || null, district: distOf.get(r.id) ?? null,
+      }))),
+      ...d.tickets.filter(t => !rideIds.has(t.id) && !t.ride_id).map(t => { const r = ends.find(x => placeKey(x.to_name) === placeKey(t.place)); return { ...t, district: r ? distOf.get(r.id) ?? null : null } }),
     ]
     // The claim's project, for its sheet: the first ride's call centre.
     const firstProject = d.rides.find(r => r.project)?.project ?? hdr.project
@@ -795,15 +823,21 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
   })()
   return (
     <div className="mx-auto max-w-4xl space-y-4 pb-24">
+      {/* The day stays in sight while scrolling, the ride on screen beside it (the user, 3 Dec). */}
+      {d.day && <DayBar day={d.day} rides={d.rides.map(x => x.id)} />}
       <div>
         <div className="flex items-center justify-between gap-3">
-          <button type="button" onClick={onClose} className="inline-flex items-center gap-1 text-sm text-ink-500 hover:text-ink-800"><ArrowLeft className="h-4 w-4" /> {c.number ? `Back to ${c.number}` : `Back to the ${monthName(c.month)} claim`}</button>
-          <span className="flex items-center gap-4">
-            {changed && <button type="button" disabled={busy} onClick={() => void undo()} className="inline-flex items-center gap-1 text-sm font-medium text-ink-600 hover:underline"><RotateCcw className="h-4 w-4" /> Undo changes</button>}
-            {c.status === 'draft' && <button type="button" disabled={busy} onClick={() => void discard()} className="inline-flex items-center gap-1 text-sm font-medium text-cyrixRed-700 hover:underline"><Trash2 className="h-4 w-4" /> Discard draft</button>}
+          {/* Phones: icons only, title in the same row (the user, 2 Dec). */}
+          <span className="flex min-w-0 items-center gap-2">
+            <button type="button" onClick={onClose} aria-label="Back" className="-ml-1 inline-flex shrink-0 items-center gap-1 p-1 text-sm text-ink-500 hover:text-ink-800 sm:ml-0 sm:p-0"><ArrowLeft className="h-5 w-5 sm:h-4 sm:w-4" /><span className="hidden sm:inline">{c.number ? `Back to ${c.number}` : `Back to the ${monthName(c.month)} claim`}</span></button>
+            <h1 className="truncate text-xl font-semibold text-ink-900 sm:hidden">{saved ? 'Edit claim' : 'Add a claim'}</h1>
+          </span>
+          <span className="flex shrink-0 items-center gap-2 sm:gap-4">
+            {changed && <button type="button" disabled={busy} onClick={() => void undo()} aria-label="Undo changes" title="Undo changes" className="inline-flex items-center gap-1 rounded-full p-2 text-sm font-medium text-ink-600 ring-1 ring-ink-200 hover:underline sm:rounded-none sm:p-0 sm:ring-0"><RotateCcw className="h-4 w-4" /><span className="hidden sm:inline">Undo changes</span></button>}
+            {c.status === 'draft' && <button type="button" disabled={busy} onClick={() => void discard()} aria-label="Discard draft" title="Discard draft" className="inline-flex items-center gap-1 rounded-full p-2 text-sm font-medium text-cyrixRed-700 ring-1 ring-cyrixRed-200 hover:underline sm:rounded-none sm:p-0 sm:ring-0"><Trash2 className="h-4 w-4" /><span className="hidden sm:inline">Discard draft</span></button>}
           </span>
         </div>
-        <h1 className="mt-2 text-xl font-semibold text-ink-900">{saved ? 'Edit claim' : 'Add a claim'}</h1>
+        <h1 className="mt-2 hidden text-xl font-semibold text-ink-900 sm:block">{saved ? 'Edit claim' : 'Add a claim'}</h1>
       </div>
       <Budget title={`Left in ${monthLong(c.month)}`} lines={budget} />
       <div className="card">
@@ -887,7 +921,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
                 return (
                   // A soft line and tint in its mode's colour (the user, 17 Oct: "not this much color, like neon").
                   // "Ride 1" and the bin sit on the card's top border, so the places get the full width (the user, 18 Nov: B).
-                  <div key={r.id} id={'ride-' + r.id} className={`relative scroll-mt-24 rounded-xl border p-3 pt-4 transition-shadow ride-edge ${i === 0 ? 'mt-4' : '!mt-6'}`} style={{ '--rc': m.color } as CSSProperties}>
+                  <div key={r.id} id={'ride-' + r.id} className={`relative scroll-mt-32 rounded-xl border p-3 pt-4 transition-shadow ride-edge ${i === 0 ? 'mt-4' : '!mt-6'}`} style={{ '--rc': m.color } as CSSProperties}>
                     <span className="absolute -top-2.5 left-3 bg-surface px-1.5 text-sm font-semibold leading-5" style={{ color: m.color }}>Ride {i + 1}</span>
                     <button type="button" className="absolute -top-3.5 right-3 grid h-7 w-7 place-items-center rounded-full border border-ink-200 bg-surface text-ink-400 transition-colors duration-150 hover:border-cyrixRed-200 hover:bg-cyrixRed-50 hover:text-cyrixRed-700 focus-visible:border-cyrixRed-200 focus-visible:text-cyrixRed-700 active:scale-95" aria-label="Remove ride" onClick={() => void removeRide(r.id)}><Trash2 className="h-3.5 w-3.5" /></button>
                     <div className="space-y-1.5">{placeBtn('from', r.from_name)}
@@ -915,7 +949,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
                         )
                       })()}</div>
                     <div className="mt-2.5 flex flex-wrap items-center gap-x-1.5 gap-y-2 sm:gap-x-2">
-                      <ModePicker value={r.mode} onChange={code => setMode(r.id, code)} blocked={code => outOfPolicy(code, rule, data.vehicles, d.day ?? undefined)} />
+                      <ModePicker value={r.mode} onChange={code => setMode(r.id, code)} blocked={code => outOfPolicy(code, rule, data.vehicles, d.day ?? undefined)} hidden={code => (code === 'walk' || code === 'with') && !walkFor(isTestLogin(c.ecode))} />
                       {m.perKm ? (
                         <span className="relative min-w-[4.75rem] max-w-[8rem] flex-1">
                           <input type="number" inputMode="decimal" min={0} step="0.1" aria-label="Km" value={r.claimed_km ?? ''} placeholder="0"
@@ -933,6 +967,9 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
                             onBlur={() => { setTypingKm(null); if (lockedKm(r) != null) return; if (r.map_km != null && (r.claimed_km == null || r.claimed_km < kmBand(r)!.lo)) setRide(r.id, { claimed_km: r.map_km }) }} />
                           <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs text-ink-400">km</span>
                         </span>
+                      ) : r.mode === 'with' ? null : r.mode === 'walk' ? (
+                        // On foot: nothing to pay, the km recorded (the user, 2 Dec).
+                        <span className="inline-flex h-10 min-w-0 max-w-[8rem] flex-1 items-center rounded-lg border border-ink-200 bg-ink-50 px-3 text-sm font-semibold text-ink-700">{r.map_km != null ? km(r.map_km) : '— km'}<span className="ml-auto pl-2 font-normal text-ink-500">₹0</span></span>
                       ) : (
                         <span className="relative min-w-0 max-w-[8rem] flex-1">
                           <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-ink-400">₹</span>
@@ -941,14 +978,19 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
                           <BillHint value={r.fare} read={read} />
                         </span>
                       )}
-                      <BillButton compact large part="attach" accent={m} fills={!m.perKm} empty={r.fare == null} claimId={c.id} kind="ride" ownerId={r.id} bills={data.bills} editable needed={needsBill('ride', r, over, rule)}
+                      {/* The colleague beside the km, on the same row (the user, 3 Dec). */}
+                      {r.mode === 'with' && <WithPicker value={r.with_id} onPick={id => setRide(r.id, { with_id: id })} />}
+                      {/* No bill on foot. */}
+                      {r.mode !== 'walk' && r.mode !== 'with' && <BillButton compact large part="attach" accent={m} fills={!m.perKm} empty={r.fare == null} claimId={c.id} kind="ride" ownerId={r.id} bills={data.bills} editable needed={needsBill('ride', r, over, rule)}
                         onRead={(a, mode) => { const r1 = latest.current.rides.find(x => x.id === r.id); if (!MODES[mode ?? r1?.mode ?? r.mode].perKm && r1?.fare == null) setRide(r.id, { fare: a }) }}
                         onMode={mode => { if (mode !== r.mode) setMode(r.id, mode) }}
                         onSameTicket={refs => linkReturn(r.id, refs)}
-                        onTicket={(rt, mode, refs) => void fillFromTicket(r.id, rt, mode, refs)} onChange={refresh} />
+                        onTicket={(rt, mode, refs) => void fillFromTicket(r.id, rt, mode, refs)} onChange={refresh} />}
                       {/* The amount only where it is not the fare itself: km x rate. */}
                       {m.perKm && <span className="ml-auto text-base font-semibold text-ink-900">{commute(r) && <span className="mr-1.5 text-xs font-medium text-ink-500">Home ↔ Work</span>}{money(paid(r))}</span>}
                     </div>
+                    {/* In a colleague's vehicle (te_0186): who paid, and whether their claim has the ride. */}
+                    <WithLine rideId={r.id} check={withCheck.data} live={r.mode === 'with' ? { ...r, day: d.day } : undefined} />
                     {/* One short line about the map, under the km it checks (the user, 2 Nov), amber when the km is over (no chips). */}
                     {/* As soon as the map has the road, before any km is typed (the user, 21 Oct). */}
                     {r.map_km != null && (
@@ -1022,6 +1064,40 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
                         <input className={`input h-10 w-full text-sm ${r.service_report?.trim() ? '' : '!border-amber-400'}`} aria-label="Service report no." placeholder="Service report no." value={r.service_report ?? ''} onChange={e => setRide(r.id, { service_report: e.target.value })} />
                       </div>
                     )}
+                    {/* More tickets on the same ride, each with its service report (te_0179; the user, 1 Dec). */}
+                    {isBreakdown(r.purpose) && (r.more ?? []).map((t, k) => {
+                      const setMore = (p: Partial<MoreTicket>) => setRide(r.id, { more: (r.more ?? []).map(x => (x.id === t.id ? { ...x, ...p } : x)) })
+                      return (
+                        <div key={t.id} className="mt-2">
+                          <div className="flex items-center gap-2">
+                            <span className="relative min-w-0 flex-1">
+                              <TicketIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-sky-600" />
+                              <input className={`input h-10 w-full pl-9 pr-10 text-sm ${t.ticket_no.trim() ? '' : '!border-amber-400'}`} aria-label={`Ticket ID ${k + 2}`} placeholder={`Ticket ID ${k + 2}`} value={t.ticket_no} onChange={e => setMore({ ticket_no: e.target.value })}
+                                onBlur={() => { if (t.ticket_no.trim() && ticketFor(t.ticket_no, r.project) !== t.ticket_no) setMore({ ticket_no: ticketFor(t.ticket_no, r.project) }) }} />
+                              <button type="button" className="absolute right-1 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-lg text-ink-500 hover:bg-red-500/10 hover:text-red-600" aria-label={`Remove ticket ${k + 2}`}
+                                onClick={() => setRide(r.id, { more: (r.more ?? []).filter(x => x.id !== t.id) })}>
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            </span>
+                            <ReportButton large claimId={c.id} ticketId={t.id} bills={data.bills} editable={!(TICKET_TEST.has((c.ecode ?? '').toUpperCase()) && BEMP_TICKET.test(t.ticket_no.trim()))} onChange={refresh} />
+                          </div>
+                          {isAurum(rule) && (
+                            <div className="mt-2 grid grid-cols-2 gap-2">
+                              <input className={`input h-10 w-full text-sm ${t.asset_no?.trim() ? '' : '!border-amber-400'}`} aria-label={`Asset / MPT no. ${k + 2}`} placeholder="Asset / MPT no." value={t.asset_no ?? ''} onChange={e => setMore({ asset_no: e.target.value })} />
+                              <input className={`input h-10 w-full text-sm ${t.service_report?.trim() ? '' : '!border-amber-400'}`} aria-label={`Service report no. ${k + 2}`} placeholder="Service report no." value={t.service_report ?? ''} onChange={e => setMore({ service_report: e.target.value })} />
+                            </div>
+                          )}
+                          {TICKET_TEST.has((c.ecode ?? '').toUpperCase()) && <TicketLookup ticket={t.ticket_no} day={d.day} project={r.project} />}
+                        </div>
+                      )
+                    })}
+                    {/* Only once the tickets above are typed (the user, 1 Dec). */}
+                    {isBreakdown(r.purpose) && r.ticket_no?.trim() && (r.more ?? []).every(t => t.ticket_no.trim()) && (
+                      <button type="button" className="mt-2 inline-flex items-center gap-1 text-sm font-semibold text-sky-700 hover:underline"
+                        onClick={() => setRide(r.id, { more: [...(r.more ?? []), { id: newId(), ticket_no: '', asset_no: '', service_report: '' }] })}>
+                        <Plus className="h-4 w-4" />Ticket
+                      </button>
+                    )}
                     {/* The ticket found in Cyrix BEMP, its service report attached by itself (test accounts; the user, 10 Nov). */}
                     {isBreakdown(r.purpose) && TICKET_TEST.has((c.ecode ?? '').toUpperCase()) && (
                       <TicketLookup ticket={editingTicket?.id === r.id ? editingTicket.was : r.ticket_no} day={d.day} project={r.project} />
@@ -1077,7 +1153,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
                       </p>
                     )}
                     {/* The bill and what it reads, on a line of its own (the user, 18 Oct). */}
-                    {data.bills.some(b => b.owner_id === r.id) && (
+                    {data.bills.some(b => b.owner_kind !== 'report' && b.owner_id === r.id) && (
                       <div className="mt-2 flex flex-wrap items-center gap-2">
                         <BillButton compact part="bills" claimId={c.id} kind="ride" ownerId={r.id} bills={data.bills} editable needed={false} claimed={m.perKm ? undefined : r.fare} onChange={refresh} />
                         {read != null && r.fare != null && !billMatches(read, r.fare) && (
@@ -1165,9 +1241,10 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
               </label>
               <div className="mt-1">
                 <PickList tall label="Daily allowance" title="Daily allowance" placeholder="Daily allowance…" value={d.da_kind}
-                  options={daKindsFor(rule).filter(k => k.code !== 'deputation' || dep || d.da_kind === 'deputation').map(k => ({
-                    value: k.code, label: k.label, ...DA_LOOKS[k.code],
-                    hint: k.code !== 'none' ? money(daFor(rule, k.code, dayPurpose, data.office_purposes, depDa)) : undefined,
+                  options={daKindsFor(rule).filter(k => (k.code !== 'deputation' || dep || d.da_kind === 'deputation') && (k.code !== 'duty' || duty || d.da_kind === 'duty')).map(k => ({
+                    value: k.code, ...DA_LOOKS[k.code],
+                    label: k.code === 'duty' && duty ? duty.name : k.label,
+                    hint: k.code !== 'none' ? money(daFor(rule, k.code, dayPurpose, data.office_purposes, depDa, dutyDa)) : undefined,
                   }))}
                   onChange={v => set({ da_kind: v as DaKind })} />
               </div>
@@ -1188,10 +1265,11 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
                     <div key={x.id} id={'exp-' + x.id} className="relative rounded-xl border border-ink-200 px-3 pb-2.5 pt-3.5">
                       {/* Delete on the card's edge and the bill where delete was, as on a ride (the user, 21 Nov). */}
                       <button type="button" className="absolute -top-3.5 right-3 grid h-7 w-7 place-items-center rounded-full border border-ink-200 bg-surface text-ink-400 transition-colors duration-150 hover:border-cyrixRed-200 hover:bg-cyrixRed-50 hover:text-cyrixRed-700 active:scale-95" aria-label="Remove expense" onClick={() => set({ expenses: d.expenses.filter(y => y.id !== x.id) })}><Trash2 className="h-3.5 w-3.5" /></button>
-                      <div className="grid grid-cols-[1fr_7.5rem_auto] items-center gap-2 sm:grid-cols-[11rem_8rem_auto_1fr]">
-                        <PickList label="Expense type" title="Expense type" placeholder="Expense type…" value={x.category}
+                      {/* On a phone the type has its own row: beside the amount and a read bill it was squeezed to a sliver (the user, 30 Nov). */}
+                      <div className="grid grid-cols-[7.5rem_minmax(0,1fr)] items-center gap-2 sm:grid-cols-[11rem_8rem_auto_1fr]">
+                        <div className="col-span-2 min-w-0 sm:col-span-1"><PickList label="Expense type" title="Expense type" placeholder="Expense type…" value={x.category}
                           options={expenseKinds().filter(k => k.active || k.label === x.category).map(k => ({ value: k.label, label: k.label, icon: expenseIcon(k.label), tone: expenseTone(k.label) }))}
-                          onChange={v => put({ category: v })} />
+                          onChange={v => put({ category: v })} /></div>
                         <span className="relative">
                           <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-ink-400">₹</span>
                           <input type="number" inputMode="decimal" min={0} className="input h-10 pl-7 pr-7" aria-label="Amount" value={x.amount || ''} placeholder="from bill" onChange={e => put({ amount: Number(e.target.value) })} />
@@ -1201,7 +1279,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
                           <BillButton compact fills empty={!x.amount} claimId={c.id} kind="expense" ownerId={x.id} bills={data.bills} editable needed={needsBill('expense', x, over)} claimed={x.amount || null}
                             onRead={a => { if (!x.amount) put({ amount: a }) }} onChange={refresh} />
                         </span>
-                        <input className="input col-span-3 h-10 sm:col-span-1" aria-label="Description" placeholder="What it was for" value={x.description ?? ''} onChange={e => put({ description: e.target.value })} />
+                        <input className="input col-span-2 h-10 sm:col-span-1" aria-label="Description" placeholder="What it was for" value={x.description ?? ''} onChange={e => put({ description: e.target.value })} />
                       </div>
                       {expenseRole(x.category) === 'tools' && x.amount > Number(data.policy.tool_max ?? 500) && <p className="mt-1 text-xs text-amber-800">Tools above {money(Number(data.policy.tool_max ?? 500))} go through petty cash</p>}
                     </div>
@@ -1370,6 +1448,35 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
           onClose={() => { if (undoEnd && undoEnd.id === picking.ride) setRide(undoEnd.id, undoEnd); setUndoEnd(null); setPicking(null) }}
         />
       )}
+    </div>
+  )
+}
+
+/** A slim bar under the header, the Day total's colours: the day, and which ride is on screen. */
+function DayBar({ day, rides }: { day: string; rides: string[] }) {
+  const [at, setAt] = useState(0)
+  // Only once the page has scrolled past the date (the user, 3 Dec: at the top it repeated the date).
+  const [shown, setShown] = useState(false)
+  const key = rides.join(',')
+  useEffect(() => {
+    const look = () => {
+      let n = 0
+      rides.forEach((id, i) => { const el = document.getElementById('ride-' + id); if (el && el.getBoundingClientRect().top < window.innerHeight * 0.45) n = i })
+      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4) rides.forEach((id, i) => { const el = document.getElementById('ride-' + id); if (el && el.getBoundingClientRect().top < window.innerHeight && i > n) n = i })
+      setAt(n)
+      setShown(window.scrollY > 220)
+    }
+    look()
+    window.addEventListener('scroll', look, { passive: true })
+    return () => window.removeEventListener('scroll', look)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key])
+  const label = new Date(day + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+  return (
+    <div aria-hidden={!shown} className={`sticky top-[3.75rem] z-20 !mt-0 -mb-[2.4rem] flex h-[2.4rem] items-center transition-opacity duration-150 ${shown ? 'opacity-100' : 'pointer-events-none opacity-0'} gap-2 rounded-xl border border-white/20 bg-surface/50 px-3 text-sm text-ink-900 shadow-md shadow-black/10 ring-1 ring-ink-900/5 backdrop-blur-xl backdrop-saturate-150 sm:top-[4.25rem]`}>
+      <CalendarDays className="h-4 w-4 shrink-0" />
+      <b className="font-semibold">{label}</b>
+      {rides.length > 1 && <span className="ml-auto text-xs text-ink-500">Ride {at + 1} of {rides.length}</span>}
     </div>
   )
 }

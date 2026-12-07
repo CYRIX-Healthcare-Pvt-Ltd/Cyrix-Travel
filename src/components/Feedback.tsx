@@ -27,11 +27,30 @@ const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, 
 
 export default function FeedbackButton() {
   // Everybody with Travel since 13 Nov (the user: "enable feedback for everyone").
-  const [open, setOpen] = useState(false)
+  // A reply's bell opens it (te_0183: /travel/?feedback=1).
+  const [open, setOpen] = useState(() => new URLSearchParams(window.location.search).has('feedback'))
+  const { employee } = useAuth()
+  const qc = useQueryClient()
+  // Replies not yet opened: a red count on the mic (te_0183, the user 3 Dec).
+  const { data: unread = 0 } = useQuery({
+    queryKey: ['te_feedback_unread', employee?.id],
+    enabled: !!employee,
+    refetchInterval: 5 * 60_000,
+    queryFn: async () => {
+      const { count } = await supabase.from('te_feedback').select('id', { count: 'exact', head: true })
+        .eq('employee_id', employee!.id).not('reply', 'is', null).is('reply_read_at', null)
+      return count ?? 0
+    },
+  })
+  useEffect(() => {
+    if (!open || !unread) return
+    void supabase.rpc('te_feedback_read').then(() => qc.invalidateQueries({ queryKey: ['te_feedback_unread'] }))
+  }, [open, unread, qc])
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className="btn-icon" aria-label="Feedback" title="Feedback">
+      <button type="button" onClick={() => setOpen(true)} className="btn-icon relative" aria-label={unread ? `Feedback, ${unread} new reply` : 'Feedback'} title="Feedback">
         <Mic className="h-4.5 w-4.5 text-sky-500" />
+        {unread > 0 && <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-cyrixRed-600 px-1 text-[10px] font-bold leading-none text-white">{unread}</span>}
       </button>
       {open && <FeedbackSheet onClose={() => setOpen(false)} />}
     </>
@@ -48,9 +67,9 @@ function FeedbackSheet({ onClose }: { onClose: () => void }) {
     queryKey: ['te_feedback_mine', employee?.id],
     enabled: !!employee,
     queryFn: async () => {
-      const { data } = await supabase.from('te_feedback').select('id, status, seconds, audio_path, note, created_at')
+      const { data } = await supabase.from('te_feedback').select('id, status, seconds, audio_path, note, created_at, reply, reply_at')
         .eq('employee_id', employee!.id).order('created_at', { ascending: false }).limit(1)
-      return (data ?? []) as Array<{ id: string; status: 'new' | 'seen' | 'done'; seconds: number | null; audio_path: string | null; note: string | null; created_at: string }>
+      return (data ?? []) as Array<{ id: string; status: 'new' | 'seen' | 'done'; seconds: number | null; audio_path: string | null; note: string | null; created_at: string; reply: string | null; reply_at: string | null }>
     },
   })
   const [state, setState] = useState<'idle' | 'rec' | 'done'>('idle')
@@ -193,14 +212,22 @@ function FeedbackSheet({ onClose }: { onClose: () => void }) {
             <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-ink-500">Your last feedback</p>
             <ul className="space-y-1.5">
               {mine.map(f => (
-                <li key={f.id} className="flex items-center gap-2 rounded-lg border border-ink-200 px-3 py-2 text-sm">
+                <li key={f.id} className="rounded-lg border border-ink-200 px-3 py-2 text-sm">
+                  <div className="flex items-center gap-2">
                   <span className="min-w-0 flex-1 truncate text-ink-700">
                     {new Date(f.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} · {f.audio_path ? `Voice ${mmss(f.seconds ?? 0)}` : (f.note ?? '')}
                   </span>
                   <span className={clsx('shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold',
-                    f.status === 'done' ? 'bg-emerald-100 text-emerald-800' : f.status === 'seen' ? 'bg-amber-100 text-amber-800' : 'bg-sky-100 text-sky-800')}>
-                    {f.status === 'done' ? 'Done' : f.status === 'seen' ? 'Seen' : 'Sent'}
+                    f.reply ? 'bg-orange-100 text-orange-800' : f.status === 'done' ? 'bg-emerald-100 text-emerald-800' : f.status === 'seen' ? 'bg-amber-100 text-amber-800' : 'bg-sky-100 text-sky-800')}>
+                    {f.reply ? 'Replied' : f.status === 'done' ? 'Done' : f.status === 'seen' ? 'Seen' : 'Sent'}
                   </span>
+                  </div>
+                  {f.reply && (
+                    <div className="mt-2 border-l-[3px] border-cyrixRed-500 pl-2">
+                      <p className="text-[11px] text-ink-500">Travel Desk{f.reply_at ? ` · ${new Date(f.reply_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}` : ''}</p>
+                      <p className="whitespace-pre-wrap text-ink-800">{f.reply}</p>
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>

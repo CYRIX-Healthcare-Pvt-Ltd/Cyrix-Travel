@@ -308,6 +308,9 @@ export const newPending = (blob: Blob, employee: string, fix: Fix, at: Date, pla
   keeps them for as long as the page is open.
 */
 const memory: Pending[] = []
+/** Told whenever a photo starts or stops waiting, so the bar on every page counts again. */
+export const QUEUE_EVENT = 'te-visit-queue'
+const told = () => { try { window.dispatchEvent(new Event(QUEUE_EVENT)) } catch { /* no window */ } }
 const db = () => new Promise<IDBDatabase>((ok, no) => {
   const r = indexedDB.open('te-visits', 1)
   r.onupgradeneeded = () => r.result.createObjectStore('queue', { keyPath: 'id' })
@@ -320,6 +323,7 @@ async function store<T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBR
 }
 export async function queuePhoto(p: Pending) {
   try { await store('readwrite', s => s.put(p)) } catch { memory.push(p) }
+  told()
 }
 export async function queued(employee: string): Promise<Pending[]> {
   let saved: Pending[] = []
@@ -330,14 +334,21 @@ async function unqueue(id: string) {
   try { await store('readwrite', s => s.delete(id)) } catch { /* memory only */ }
   const i = memory.findIndex(p => p.id === id)
   if (i >= 0) memory.splice(i, 1)
+  told()
 }
 /** Sends what waits; a photo the database refuses is dropped with its reason, one that fails for the network waits on. */
-export async function flushQueue(employee: string) {
+// One sending at a time: the bar and a page opening together never send the same photo twice.
+let sending: Promise<{ sent: number; refused: string[]; left: number }> | null = null
+export function flushQueue(employee: string) {
+  sending ??= sendWaiting(employee).finally(() => { sending = null })
+  return sending
+}
+async function sendWaiting(employee: string) {
   const refused: string[] = []
   let sent = 0
   for (const p of await queued(employee)) {
     try { await sendPhoto(p); await unqueue(p.id); sent++ }
     catch (e) { if ((e as { refused?: boolean }).refused) { await unqueue(p.id); refused.push((e as Error).message) } }
   }
-  return { sent, refused }
+  return { sent, refused, left: (await queued(employee)).length }
 }

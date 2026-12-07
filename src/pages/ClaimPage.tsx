@@ -3,10 +3,11 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { useAsk } from '@/components/Ask'
-import { type LucideIcon, RotateCcw, Route, Sunset, ArrowDown, ArrowLeft, BedDouble, Check, ClipboardCheck, Paperclip, CornerUpLeft, FileSpreadsheet, HandCoins, Map as MapIcon, Pencil, PencilLine, Send, Ticket as TicketIcon, Trash2, TriangleAlert, Undo2, Wallet, ShieldAlert, Copy, Gauge, Camera, CameraOff, ReceiptText, MapPinOff, CalendarRange, MessageSquare, House, Building2, CarTaxiFront, BriefcaseBusiness, Smartphone, Timer, Sunrise, Moon, Users, ChevronRight, FileText } from 'lucide-react'
+import { type LucideIcon, RotateCcw, Route, Sunset, ArrowLeft, BedDouble, Check, ClipboardCheck, Paperclip, CornerUpLeft, FileSpreadsheet, HandCoins, Map as MapIcon, Pencil, PencilLine, Send, Ticket as TicketIcon, Trash2, TriangleAlert, Undo2, Wallet, ShieldAlert, Copy, Gauge, Camera, CameraOff, ReceiptText, MapPinOff, CalendarRange, MessageSquare, House, Building2, CarTaxiFront, BriefcaseBusiness, Smartphone, Timer, Sunrise, Moon, Users, ChevronRight, FileText } from 'lucide-react'
 import { blankDay } from '@/components/DayEditor'
 import BillView from '@/components/BillView'
 import { depOn, letterUrl } from '@/lib/deputation'
+import DutyTag from '@/components/DutyTag'
 import RouteStrip from '@/components/RouteStrip'
 import VisitThumb from '@/components/VisitThumb'
 import { lastGoing, clock, clockOf, lateBy, nightOf, matchPhotos, metres, needsPhoto, photoRush, type VisitPhoto, endOf } from '@/lib/visits'
@@ -140,6 +141,12 @@ export default function ClaimPage() {
   const bemp = TICKET_TEST.has((c.ecode ?? '').toUpperCase())
   // "7th Aug-26 claim", "7th–9th Aug-26 claim": the days, then the month once (a claim is one month).
   // A draft with no saved day yet: the date it was started with (te_0069; the user, 24 Oct).
+  const ownDays = (() => {
+    const d0 = data.days[0]?.day ?? c.picked_day, d1 = data.days[data.days.length - 1]?.day ?? c.picked_day
+    if (!d0) return ''
+    const f = (iso: string, o: Intl.DateTimeFormatOptions) => new Date(iso + 'T00:00:00').toLocaleDateString('en-GB', o)
+    return d0 === d1 ? f(d0, { weekday: 'short', day: 'numeric', month: 'short' }) : `${f(d0, { weekday: 'short', day: 'numeric' })} – ${f(d1!, { weekday: 'short', day: 'numeric', month: 'short' })}`
+  })()
   const claimDays = (() => {
     const n = (iso: string) => Number(iso.slice(8, 10)), d0 = data.days[0]?.day ?? c.picked_day, d1 = data.days[data.days.length - 1]?.day ?? c.picked_day
     return d0 ? (d0 === d1 ? `${ordinal(n(d0))} ` : `${ordinal(n(d0))}–${ordinal(n(d1!))} `) : ''
@@ -178,10 +185,13 @@ export default function ClaimPage() {
     <button type="button" className="btn-lift inline-flex h-9 items-center gap-2 rounded-lg border border-green-600/40 px-3 text-sm font-semibold text-green-700 hover:bg-green-50"
       onClick={async () => { const { exportClaim } = await import('@/lib/exportClaim'); await exportClaim(data) }}><FileSpreadsheet className="h-4 w-4" /> Download Excel</button>
   )
+  // Recall to edit sits in the card's bottom-right corner, its curve the card's own (the user, 2 Dec).
+  const CORNER = ''
+  const ROUND = '!h-10 !w-10 !flex-none !p-0'
   const deletes = (
     <>
           {(freeDelete || isSwAdmin) && (
-            <button type="button" className="inline-flex items-center gap-1 text-sm font-medium text-cyrixRed-700 hover:underline" onClick={async () => {
+            <button type="button" aria-label="Delete claim" className={`btn-lift inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-cyrixRed-300 px-3 py-1.5 text-sm font-semibold text-cyrixRed-700 hover:bg-cyrixRed-50 sm:flex-none ${c.mine ? ROUND : ''}`} onClick={async () => {
               if (!(await ask.confirm({ title: 'Delete this claim?', body: `The ${monthName(c.month)} claim${c.mine ? '' : ' of ' + c.name} and everything on it will be deleted.`, yes: 'Delete claim', danger: true }))) return
               try {
                 // The bills first: once the claim is gone, nothing is left to allow removing them.
@@ -190,10 +200,10 @@ export default function ClaimPage() {
                 await act.mutateAsync({ fn: 'te_delete_claim', args: { p_claim: c.id } })
                 nav(c.mine ? '/claims' : '/approvals')
               } catch (e) { setFail((e as Error).message) }
-            }}><Trash2 className="h-4 w-4" /> Delete claim</button>
+            }}><Trash2 className="h-4 w-4" />{c.mine ? null : ' Delete claim'}</button>
           )}
           {askDelete && !isSwAdmin && (
-            <button type="button" className="inline-flex items-center gap-1 text-sm font-medium text-cyrixRed-700 hover:underline" onClick={async () => {
+            <button type="button" className="btn-lift inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-cyrixRed-300 px-3 py-1.5 text-sm font-semibold text-cyrixRed-700 hover:bg-cyrixRed-50 sm:flex-none" onClick={async () => {
               const reason = await ask.prompt({ title: 'Request deletion', body: 'Your manager has approved it, so your manager approves the deletion.', label: 'Why should it be deleted?', yes: 'Send request' })
               if (reason && reason.trim()) void run('te_request_delete', { p_claim: c.id, p_reason: reason }, 'Asked your manager to delete it.')
             }}><Trash2 className="h-4 w-4" /> Request deletion</button>
@@ -243,25 +253,50 @@ export default function ClaimPage() {
       <Link to={c.mine ? '/claims' : '/approvals'} className="inline-flex items-center gap-1 text-sm text-ink-500 hover:text-ink-800"><ArrowLeft className="h-4 w-4" /> {c.mine ? 'My claims' : 'Approvals'}</Link>
 
       {/* ---- header, a stripe and a wash of its status's colour (the user, 19 Oct: "emphasis colour for this container") ---- */}
-      <div className="card flex items-start justify-between gap-3 p-4" style={{ borderLeft: `4px solid ${HEAD[c.status] ?? HEAD.draft}`, background: `linear-gradient(90deg, ${HEAD[c.status] ?? HEAD.draft}1F, transparent 70%)` }}>
+      <div className={`card ${c.mine ? `${c.status === 'with_manager' ? 'px-4 py-3' : 'flex items-center justify-between gap-3 px-4 py-3'}` : 'p-4'}`} style={{ borderLeft: `4px solid ${HEAD[c.status] ?? HEAD.draft}`, background: `linear-gradient(90deg, ${HEAD[c.status] ?? HEAD.draft}1F, transparent 70%)` }}>
+        {/* Details left, totals right, actions in one row below (the user, 2 Dec). */}
+        {/* Own claim: one compact block, total under the title, round icons right (the user, 2 Dec). */}
+        <div className={c.mine ? 'min-w-0 flex-1' : 'flex items-start justify-between gap-3'}>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             {/* The days it covers in its name (the user, 22 Oct: "show as 7 Aug · Aug-26 claim"). */}
+            {/* Own claim: the number big, the days small with the weekday, the status small in the corner (the user, 2 Dec). */}
+            {c.mine ? <>
+              <h1 className="text-lg font-semibold text-ink-900">{c.number ?? `${monthName(c.month)} claim`}</h1>
+              {ownDays && <span className="text-xs text-ink-500">{ownDays}</span>}
+              <span className={`badge ml-auto !px-2 !py-0 !text-[10px] ${status.tone}`}>{status.label}</span>
+            </> : <>
             <h1 className="text-lg font-semibold text-ink-900">{c.number ? `${c.number} · ${claimDays}${monthName(c.month)}` : `${claimDays}${monthName(c.month)} claim`}</h1>
             <span className={`badge ${status.tone}`}>{status.label}</span>
+            </>}
             {/* On deputation (te_0075; the user, 26 Oct: "for their each claim a tag should show deputation"). */}
             {(() => {
               const st = data.days.length ? data.days.map(x => depOn(data.deputations, x.day)?.state).find(Boolean) : data.deputations?.[0]?.state
               return st && <span className="badge inline-flex items-center gap-1 bg-violet-100 text-violet-900"><BriefcaseBusiness className="h-3.5 w-3.5" /> Deputation · {st}</span>
             })()}
           </div>
-          <p className="mt-1 text-sm text-ink-700">{c.name} · {c.ecode} · Grade {c.grade ?? '—'}</p>
-          <Header data={data} onSaved={() => void refetch()} />
-          <p className="mt-1 text-xs text-ink-500">Manager {c.manager ?? '—'}{c.coordinator ? ` · Coordinator ${c.coordinator}` : ''} · Travel Desk</p>
+          <DutyTag duties={data.duties} days={data.days.map(x => x.day)} />
+          {/* Own claim: no name/grade/manager lines (the user, 2 Dec). */}
+          {!c.mine && <p className="mt-1 text-xs text-ink-700 sm:text-sm">{c.name} · {c.ecode} · Grade {c.grade ?? '—'}</p>}
+          {!c.mine && <Header data={data} onSaved={() => void refetch()} />}
+          {!c.mine && <p className="mt-0.5 text-[11px] text-ink-500 sm:text-xs">Manager {c.manager ?? '—'}{c.coordinator ? ` · Coordinator ${c.coordinator}` : ''} · Travel Desk</p>}
+          {c.mine && <p className="mt-0.5 flex items-center gap-1 text-xs text-ink-500"><b className="text-lg font-bold text-ink-900">{money(total)}</b>{data.days.some(d => d.rides.length > 0) && ` · ${km(data.days.reduce((t, d) => t + d.rides.reduce((u, r) => u + (r.map_km ?? r.claimed_km ?? 0), 0), 0))}`}</p>}
+          {c.mine && (c.late_pct > 0 || c.advance > 0 || company > 0) && <p className="text-xs text-ink-500">{[company > 0 && `Company paid ${money(company)}`, c.late_pct > 0 && `Late ${c.late_pct}% −${money(late)}`, c.advance > 0 && `Advance −${money(c.advance)}`, (c.late_pct > 0 || c.advance > 0) && `Net ${money(net)}`].filter(Boolean).join(' · ')}</p>}
         </div>
-        <div className="shrink-0 text-right">
+        <div className={c.mine ? 'hidden' : 'shrink-0 text-right'}>
+          <p className="text-xs text-ink-500">Total claimed</p>
+          <p className="text-3xl font-bold text-ink-900">{money(total)}</p>
+          {company > 0 && <p className="text-xs text-ink-500">Trip cost {money(total + company)} · company paid {money(company)}</p>}
+          {data.days.some(d => d.rides.length > 0) && <p className="text-xs text-ink-500">{km(data.days.reduce((t, d) => t + d.rides.reduce((u, r) => u + (r.map_km ?? r.claimed_km ?? 0), 0), 0))}</p>}
+          {c.late_pct > 0 && <p className="text-xs text-cyrixRed-700">Late {c.late_pct}% · −{money(late)}</p>}
+          {c.advance > 0 && <p className="text-xs text-ink-600">Advance −{money(c.advance)}</p>}
+          {(c.late_pct > 0 || c.advance > 0) && <p className="text-sm font-semibold text-ink-900">Net payable {money(net)}</p>}
+        </div>
+        </div>
+        {((c.mine && (c.can_edit || c.status === 'with_manager')) || askEdit || canDelete) && (
+          <div className={c.mine ? (c.status === 'with_manager' ? 'mt-3 flex gap-2' : 'flex shrink-0 flex-col-reverse items-end gap-2') : 'mt-3 flex gap-2 border-t border-ink-100 pt-3 sm:justify-end'}>
           {c.mine && (c.can_edit || c.status === 'with_manager') && (
-            <button type="button" className="btn-lift mb-2 inline-flex items-center gap-1.5 rounded-lg border border-violet-300 px-3 py-1.5 text-sm font-semibold text-violet-700 hover:bg-violet-50"
+            <button type="button" className={`btn-lift inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-violet-300 px-3 py-1.5 text-sm font-semibold text-violet-700 hover:bg-violet-50 sm:flex-none ${c.status !== 'with_manager' ? ROUND : CORNER}`}
               onClick={async () => {
                 if (c.status === 'with_manager') {
                   if (!(await ask.confirm({ title: 'Recall to edit?', body: `${c.number ?? 'This claim'} comes back from your manager so you can change it. Send it again when done.`, yes: 'Recall', icon: Undo2 }))) return
@@ -269,24 +304,18 @@ export default function ClaimPage() {
                 }
                 const last = data.days[data.days.length - 1]
                 openDay(last ?? blankDay(c.picked_day ?? (todayIso().slice(0, 7) === c.month.slice(0, 7) ? todayIso() : c.month)))
-              }}><Pencil className="h-4 w-4" /> {c.status === 'with_manager' ? 'Recall to edit' : 'Edit'}</button>
+              }}><Pencil className="h-4 w-4" />{c.status === 'with_manager' ? ' Recall to edit' : <span className="sr-only">Edit</span>}</button>
           )}
           {askEdit && (
-            <button type="button" className="btn-lift mb-2 inline-flex items-center gap-1.5 rounded-lg border border-violet-300 px-3 py-1.5 text-sm font-semibold text-violet-700 hover:bg-violet-50"
+            <button type="button" className="btn-lift inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-violet-300 px-3 py-1.5 text-sm font-semibold text-violet-700 hover:bg-violet-50 sm:flex-none"
               onClick={async () => {
                 const reason = await ask.prompt({ title: 'Request edit', body: 'Your manager has approved it, so your manager lets you edit it.', label: 'What do you need to change?', yes: 'Send request' })
                 if (reason && reason.trim()) void run('te_request_recall', { p_claim: c.id, p_reason: reason }, 'Asked your manager to let you edit it.')
               }}><Pencil className="h-4 w-4" /> Request edit</button>
           )}
-          <p className="text-xs text-ink-500">Total claimed</p>
-          <p className="text-3xl font-bold text-ink-900">{money(total)}</p>
-          {company > 0 && <p className="text-xs text-ink-500">Trip cost {money(total + company)} · company paid {money(company)}</p>}
-          {canDelete && <div className="mt-2 flex justify-end gap-3">{deletes}</div>}
-          {data.days.some(d => d.rides.length > 0) && <p className="text-xs text-ink-500">{km(data.days.reduce((t, d) => t + d.rides.reduce((u, r) => u + (r.map_km ?? r.claimed_km ?? 0), 0), 0))}</p>}
-          {c.late_pct > 0 && <p className="text-xs text-cyrixRed-700">Late {c.late_pct}% · −{money(late)}</p>}
-          {c.advance > 0 && <p className="text-xs text-ink-600">Advance −{money(c.advance)}</p>}
-          {(c.late_pct > 0 || c.advance > 0) && <p className="text-sm font-semibold text-ink-900">Net payable {money(net)}</p>}
-        </div>
+          {canDelete && deletes}
+          </div>
+        )}
       </div>
 
       {data.days.length > 0 && <Budget title={`${c.mine ? 'Left' : `${c.name.split(' ')[0]}'s budget left`} in ${monthLong(c.month)}`}
@@ -474,7 +503,7 @@ export default function ClaimPage() {
 function Header({ data }: { data: ClaimData; onSaved?: () => void }) {
   const c = data.claim
   return (
-    <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-500">
+    <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-500 sm:text-sm">
       <span>Project: <b className="font-medium text-ink-800">{c.project || '—'}</b></span>
       {c.status === 'paid' && c.paid_on && <span className="font-medium text-teal-700">Paid on {new Date(c.paid_on + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}{c.paid_ref ? ` · UTR ${c.paid_ref}` : ''}</span>}
     </p>
@@ -495,7 +524,7 @@ function DayCard({ d, data, tripDay, tol, over, onEdit, onMap, onMapDays, onDele
   /** An AP ticket on a test account's claim comes from BEMP (the user, 10 Nov). */
   const fromBemp = (no: string | null | undefined) => TICKET_TEST.has((c.ecode ?? '').toUpperCase()) && BEMP_TICKET.test((no ?? '').trim())
   const outOfState = d.da_kind === 'out_state_stay'
-  const daLabel = DA_KINDS.find(k => k.code === d.da_kind)?.label
+  const daLabel = d.da_kind === 'duty' ? (data.duties?.find(s => d.day >= s.from_day && d.day <= s.to_day)?.name ?? 'Special duty') : DA_KINDS.find(k => k.code === d.da_kind)?.label
   const dep = depOn(data.deputations, d.day)
   const [letter, setLetter] = useState<{ url: string; name: string } | null>(null)
   const hasMap = d.rides.some(r => r.from_lat != null && r.to_lat != null)
@@ -509,16 +538,17 @@ function DayCard({ d, data, tripDay, tol, over, onEdit, onMap, onMapDays, onDele
   const restarts = desk ? [] : (data.day_restarts ?? []).filter(s => s.day === d.day)
   // Each line its own raised card (the user, 30 Oct: "it looks very plain", "like each ride 3d? div?"); red while its bill is still needed.
   const tile = ' rounded-lg border px-3 shadow-[0_1px_2px_rgb(15_23_42/0.07),0_3px_8px_-2px_rgb(15_23_42/0.08)]'
-  const mark = (id: string) => tile + (need?.has(id) && !data.bills.some(b => b.owner_id === id) ? ' border-cyrixRed-300 bg-cyrixRed-50' : ' border-ink-200 bg-surface')
-  const lit = (id: string, color: string) => (focus === id && !(need?.has(id) && !data.bills.some(b => b.owner_id === id)) ? { boxShadow: `0 0 0 2px ${color}`, background: color + '14' } : undefined)
+  const mark = (id: string) => tile + (need?.has(id) && !data.bills.some(b => b.owner_kind !== 'report' && b.owner_id === id) ? ' border-cyrixRed-300 bg-cyrixRed-50' : ' border-ink-200 bg-surface')
+  const lit = (id: string, color: string) => (focus === id && !(need?.has(id) && !data.bills.some(b => b.owner_kind !== 'report' && b.owner_id === id)) ? { boxShadow: `0 0 0 2px ${color}`, background: color + '14' } : undefined)
   const changes = (id: string) => (data.adjustments ?? []).filter(a => a.item_id === id)
   // An amount: what was claimed struck through once an approver changed it.
-  const amt = (id: string, now: number, tone = 'text-ink-900', place = 'col-start-4') => {
+  const amt = (id: string, now: number, tone = 'text-ink-900', place = 'col-start-4', after?: import('react').ReactNode) => {
     const a = changes(id), last = a[a.length - 1]
     return (
       <span className={`${place} inline-flex items-center justify-end gap-1.5`}>
         {a.length > 0 && <s className="text-xs text-ink-400">{money(a[0].old_amount)}</s>}
         <span className={`text-right font-medium ${a.length ? 'font-semibold text-rose-700' : tone}`} title={last ? `Changed by ${last.by ?? 'an approver'}: ${last.reason}` : undefined}>{money(now)}</span>
+        {after}
       </span>
     )
   }
@@ -546,7 +576,7 @@ function DayCard({ d, data, tripDay, tol, over, onEdit, onMap, onMapDays, onDele
   const billCell = `col-span-2 col-start-2 row-start-2 flex items-center justify-end sm:col-span-1 sm:col-start-3 sm:row-start-auto${c.can_edit ? ' sm:justify-start' : ''}`
   const amtAt = 'col-span-2 col-start-2 row-start-1 sm:col-span-1 sm:col-start-4 sm:row-start-auto'
   // Whether a line has a bill to show; without one its pencil moves up into the bill's row.
-  const showsBill = (id: string, needed: boolean) => c.can_edit || needed || data.bills.some(b => b.owner_id === id)
+  const showsBill = (id: string, needed: boolean) => c.can_edit || needed || data.bills.some(b => b.owner_kind !== 'report' && b.owner_id === id)
   const penAt = (r: 2 | 3 = 3) => `col-start-3 ${r === 2 ? 'row-start-2' : 'row-start-3'} ${hasMap ? 'sm:col-start-6' : 'sm:col-start-5'} sm:row-start-auto`
   // The kind and what it is: a chip with the words under it on a phone, the icon and one line on a computer.
   const lead = (Icon: LucideIcon, ink: string, label: string, tone: string, text: string, wide: string) => (
@@ -557,11 +587,46 @@ function DayCard({ d, data, tripDay, tol, over, onEdit, onMap, onMapDays, onDele
     </>
   )
   // A ticket sits under the ride that arrives at its hospital (the user, 17 Oct: "move the ticket under the hospital name").
-  const rideOf = (t: Day['tickets'][number]) => d.rides.find(r => r.id === t.id) ?? (t.place ? d.rides.find(r => (r.to_name ?? '').toLowerCase().includes(t.place!.toLowerCase().split(',')[0].trim())) : undefined)
+  const rideOf = (t: Day['tickets'][number]) => d.rides.find(r => r.id === t.id || r.id === t.ride_id) ?? (t.place ? d.rides.find(r => (r.to_name ?? '').toLowerCase().includes(t.place!.toLowerCase().split(',')[0].trim())) : undefined)
   const loose = d.tickets.filter(t => !rideOf(t))
+  const parts = ([
+    ['Travel', d.rides.reduce((t, r) => t + rideAmount(r, rule), 0)],
+    ['DA', d.da_amount],
+    ['Room stay', d.room_by ? 0 : d.hotel?.amount ?? 0],
+    ['Other', d.expenses.reduce((t, x) => t + (x.amount || 0), 0)],
+  ] as const).filter(([, v]) => v > 0)
+  const partsTotal = parts.reduce((t, [, v]) => t + v, 0)
+  const extra = roadsFor(c.ecode, d.day) ? dayExtra(d.rides) : null
+  const phoneActions = c.can_edit && (
+    <span className="ml-auto flex items-center">
+      <button type="button" className="btn-icon" title="Edit" aria-label="Edit day" onClick={onEdit}><Pencil className="h-4 w-4" /></button>
+      <button type="button" className="btn-icon text-cyrixRed-600" title="Remove" aria-label="Remove day" onClick={onDelete}><Trash2 className="h-4 w-4" /></button>
+    </span>
+  )
   return (
     <div className="card space-y-2 p-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
+      {/* Phones: the date, the modes and stops, and the money in one row of columns (the user, 2 Dec);
+          no place-name title or route bar, the rides below name every place. */}
+      <div className="flex flex-col gap-2 sm:hidden">
+        <div className={`flex items-center gap-2 ${data.days.length > 1 || c.can_edit ? '' : 'hidden'}`}>
+          {/* One-day claim: the date is in the claim's title; the map is on the start/end line (the user, 2 Dec). */}
+          {data.days.length > 1 && <p className="min-w-0 truncate font-semibold text-ink-900">{dayName(d.day)}{tripDay ? <span className="font-normal text-ink-500"> · {tripDay}</span> : null}</p>}
+          {phoneActions}
+        </div>
+        {dep && (d.dep_off
+          ? <span title={d.dep_off} className="inline-flex rounded-full bg-cyrixRed-100 px-2 py-0.5 text-[11px] font-semibold text-cyrixRed-800">Outside {dep.state}</span>
+          : <span className="inline-flex rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-semibold text-violet-800">Deputation</span>)}
+        {extra && extra.pct > roadWhyPct() && <p className="text-xs font-bold text-cyrixRed-700">{extra.pct}% more</p>}
+        {parts.length > 0 && (
+          <div className="grid overflow-hidden rounded-xl border border-ink-200 text-center" style={{ gridTemplateColumns: `repeat(${parts.length}, minmax(0,1fr)) minmax(0,1.25fr)` }}>
+            {parts.map(([label, v]) => (
+              <div key={label} className="min-w-0 px-0.5 py-1.5"><p className="truncate text-[10px] text-ink-500">{label}</p><p className="truncate text-[13px] font-semibold tabular-nums text-ink-900">{money(v)}</p></div>
+            ))}
+            <div className="min-w-0 border-l border-ink-200 bg-cyrixRed-50 px-0.5 py-1.5"><p className="truncate text-[10px] text-cyrixRed-700">Day total</p><p className="truncate text-sm font-bold tabular-nums text-ink-900">{money(partsTotal)}</p></div>
+          </div>
+        )}
+      </div>
+      <div className="flex flex-wrap items-baseline justify-between gap-2 max-sm:hidden">
         <div className="min-w-0">
           <p className="font-semibold text-ink-900">{dayName(d.day)}{d.place ? ` · ${d.place}` : ''}{d.district ? `, ${d.district}` : ''}</p>
           <p className="text-sm text-ink-500">
@@ -584,18 +649,12 @@ function DayCard({ d, data, tripDay, tol, over, onEdit, onMap, onMapDays, onDele
         </div>
       </div>
 
-      <RouteStrip days={[d]} rule={rule} grade={c.grade} vehicles={data.vehicles} />
+      <div className="max-sm:hidden"><RouteStrip days={[d]} rule={rule} grade={c.grade} vehicles={data.vehicles} home={data.home_ll} homeLimit={data.home_limit} /></div>
 
       {/* What the day's total is made of (the user, 19 Oct: "6116 in travel and others what, user should be clear"). */}
       {(() => {
-        const parts = ([
-          ['Travel', d.rides.reduce((t, r) => t + rideAmount(r, rule), 0)],
-          ['DA', d.da_amount],
-          ['Room', d.room_by ? 0 : d.hotel?.amount ?? 0],
-          ['Other', d.expenses.reduce((t, x) => t + (x.amount || 0), 0)],
-        ] as const).filter(([, v]) => v > 0)
         return parts.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs max-sm:hidden">
             {parts.map(([label, v], i) => (
               <span key={label} className="inline-flex items-center gap-1.5">
                 {i > 0 && <span className="text-ink-400">+</span>}
@@ -613,6 +672,7 @@ function DayCard({ d, data, tripDay, tol, over, onEdit, onMap, onMapDays, onDele
         <div data-details className="grid gap-x-2 gap-y-2 rounded-xl bg-ink-100/60 p-2" style={{ gridTemplateColumns: cols }}>
           {/* Restart my day (te_0170): why, so the manager sees the late call. */}
           {restarts.map(rs => <p key={'w' + rs.at} className="col-span-full rounded-lg bg-amber-50 px-3 py-1.5 text-xs text-amber-900 ring-1 ring-amber-200"><RotateCcw className="mr-1 inline h-3.5 w-3.5" />Restarted {clock(rs.at)} · “{rs.reason}”</p>)}
+          {/* Phones: the day's map is the icon beside the date (the user, 2 Dec). */}
           {(hasMap || dayStart || dayEnd) && (
             <div className="col-span-full flex items-center justify-end gap-3 px-1 pt-0.5">
               {/* Where and when the day was started (te_0104). */}
@@ -641,38 +701,43 @@ function DayCard({ d, data, tripDay, tol, over, onEdit, onMap, onMapDays, onDele
                       onClick={() => void ask.alert('Needs prior approval', policyNote(m.label, c.grade), 'warn')}>!</button>}
                   </span>
                   {/* From, a small arrow, To (the user, 21 Oct: "show a small arrow also in the middle"). */}
-                  <span className="grid min-w-0 grid-cols-[0.5rem_minmax(0,1fr)] items-start gap-x-2 text-ink-800 sm:hidden">
+                  <span className="grid min-w-0 grid-cols-[0.5rem_minmax(0,1fr)] items-start gap-x-2 text-[13px] leading-snug text-ink-800 sm:hidden">
                     <i className="mt-[0.4rem] h-2 w-2 rounded-full border-2 border-ink-400" /><span>{short(r.from_name)}</span>
-                    <ArrowDown className="h-3 w-3 justify-self-center text-ink-400" /><span />
+                    <i className="h-2 w-px justify-self-center bg-ink-300" /><span />
                     <i className="mt-[0.4rem] h-2 w-2 rounded-full bg-ink-600" /><span>{short(r.to_name)}</span>
                   </span>
                   <span className="hidden min-w-0 flex-1 truncate text-ink-800 sm:inline">{short(r.from_name)} → {short(r.to_name)}</span>
                 </div>
-                {m.perKm && <span className={`col-start-1 row-start-4 sm:col-start-2 sm:row-start-auto sm:text-right ${kmChanged(r) ? 'text-xs font-semibold text-amber-700' : 'text-xs text-ink-500'}`}>{km(r.claimed_km)}{r.map_km != null ? ` (map ${km(r.map_km)})` : ''}</span>}
+                {m.perKm && <span className={`col-start-1 row-start-4 max-sm:hidden sm:col-start-2 sm:row-start-auto sm:text-right ${kmChanged(r) ? 'text-xs font-semibold text-amber-700' : 'text-xs text-ink-500'}`}>{km(r.claimed_km)}{r.map_km != null ? ` (map ${km(r.map_km)})` : ''}</span>}
                 <span className={'col-span-2 col-start-2 row-start-2 flex items-center justify-end sm:col-span-1 sm:col-start-3 sm:row-start-auto' + (c.can_edit ? ' sm:justify-start' : '')}>
                   <BillButton compact claimId={c.id} kind="ride" ownerId={r.id} bills={data.bills} editable={c.can_edit} needed={needsBill('ride', r, over, rule)} claimed={m.perKm || r.company_booking ? undefined : rideAmount(r, rule)} onChange={onBills} />
                 </span>
-                {amt(r.id, rideAmount(r, rule), 'text-ink-900', 'col-span-2 col-start-2 row-start-1 sm:col-span-1 sm:col-start-4 sm:row-start-auto')}
+                {amt(r.id, rideAmount(r, rule), 'text-ink-900', 'col-span-2 col-start-2 row-start-1 sm:col-span-1 sm:col-start-4 sm:row-start-auto', <>
+                  {/* Phones: the km beside the amount and the map at the end (the user, 2 Dec). */}
+                  {m.perKm && <span className={`whitespace-nowrap text-[11px] sm:hidden ${kmChanged(r) ? 'font-semibold text-cyrixRed-700' : 'text-ink-500'}`}>· {km(r.claimed_km)}{kmChanged(r) && r.map_km != null ? ` (map ${km(r.map_km)})` : ''}</span>}
+                  {r.from_lat != null && r.to_lat != null && <button type="button" className="grid h-7 w-7 place-items-center text-teal-600 sm:hidden" aria-label="This ride on the map" onClick={() => onMapDays([d], `${short(r.from_name)} → ${short(r.to_name)}`, r.id)}><MapIcon className="h-4 w-4" /></button>}
+                </>)}
                 {r.from_lat != null && r.to_lat != null && (
-                  <button type="button" className={`${onAdjust ? 'col-start-2' : 'col-start-3'} row-start-3 btn-lift grid h-7 w-7 place-items-center justify-self-end rounded-md border border-ink-200 text-teal-600 hover:border-teal-300 hover:bg-teal-50 sm:col-start-5 sm:row-start-auto`} title="This ride on the map" aria-label="This ride on the map"
+                  <button type="button" className={`${onAdjust ? 'col-start-2' : 'col-start-3'} row-start-3 btn-lift grid h-7 w-7 place-items-center justify-self-end rounded-md border border-ink-200 text-teal-600 max-sm:hidden hover:border-teal-300 hover:bg-teal-50 sm:col-start-5 sm:row-start-auto`} title="This ride on the map" aria-label="This ride on the map"
                     onClick={() => onMapDays([d], `${short(r.from_name)} → ${short(r.to_name)}`, r.id)}><MapIcon className="h-3.5 w-3.5" /></button>
                 )}
                 {pen({ kind: 'ride', id: r.id, label: `${m.label} ${short(r.from_name)} → ${short(r.to_name)}`, unit: m.perKm ? 'km' : '₹', value: m.perKm ? (r.claimed_km ?? 0) : (r.fare ?? 0), amount: rideAmount(r, rule), rate: r.mode === 'bike' ? rule.bike_rate ?? 5 : r.mode === 'car' ? rule.car_rate ?? 11 : undefined, map: m.perKm ? r.map_km : null, tol, free: data.claim.status === 'with_desk' },
                   `col-start-3 row-start-3 ${hasMap ? 'sm:col-start-6' : 'sm:col-start-5'} sm:row-start-auto`)}
-                {(r.purpose || r.project) && <span className="col-span-full pl-1 text-xs text-ink-500">{[r.purpose, r.project].filter(Boolean).join(' · ')}</span>}
                 {/* The visit photo, found by itself (te_0082), or why there is none. */}
                 {needsPhoto(r, data.photo_setup, d.day, r.id === lastGoing(d.rides), endOf(data.day_ends, d.day)) && (() => {
                   const hit = shots.get(r.id)
                   if (hit) return (
                     <span className="col-span-full flex items-center gap-2 pl-1 text-xs text-emerald-800">
-                      <VisitThumb path={hit.photo.path} label={`${hit.photo.place ?? short(r.to_name)} · ${clock(hit.photo.shot_at)}`} className="h-9 w-9" />
-                      <span><b className="font-semibold">Visit photo{photoNo.get(hit.photo.id) ? ` ${photoNo.get(hit.photo.id)}` : ''}</b> · {clock(hit.photo.shot_at)}{hit.m >= 10 && ` · ${metres(hit.m)} from ${short(r.to_name)}`}{!desk && (() => { const st = stayMinutes(d.rides, shots, r.id); return st != null && ` · ${stayText(st)}` })()}{lateBy(hit.photo) && <span className="font-semibold text-amber-700"> · {lateBy(hit.photo)}</span>}{otherPhone(hit.photo, data.usual_device) && <span className="font-semibold text-cyrixRed-700"> · another phone ({hit.photo.device ?? 'not known'})</span>}</span>
+                      <VisitThumb path={hit.photo.path} label={`${hit.photo.place ?? short(r.to_name)} · ${clock(hit.photo.shot_at)}`} className="h-7 w-7 sm:h-9 sm:w-9" />
+                      <span><span className="max-sm:hidden"><b className="font-semibold">Visit photo{photoNo.get(hit.photo.id) ? ` ${photoNo.get(hit.photo.id)}` : ''}</b> · </span>{clock(hit.photo.shot_at)}{hit.m >= 10 && ` · ${metres(hit.m)} from ${short(r.to_name)}`}{!desk && (() => { const st = stayMinutes(d.rides, shots, r.id); return st != null && ` · ${stayText(st)}` })()}{lateBy(hit.photo) && <span className="font-semibold text-amber-700"> · {lateBy(hit.photo)}</span>}{otherPhone(hit.photo, data.usual_device) && <span className="font-semibold text-cyrixRed-700"> · another phone ({hit.photo.device ?? 'not known'})</span>}{(r.purpose || r.project) && <span className="block text-ink-500">{[r.purpose, r.project].filter(Boolean).join(' · ')}</span>}</span>
                     </span>
                   )
                   return r.photo_skip
                     ? <span className="col-span-full flex items-start gap-1.5 pl-1 text-xs font-semibold text-cyrixRed-700"><CameraOff className="mt-0.5 h-3.5 w-3.5 shrink-0" />Photo not possible · “{r.photo_skip}”</span>
                     : <span className="col-span-full flex items-center gap-1.5 pl-1 text-xs font-semibold text-amber-700"><CameraOff className="h-3.5 w-3.5 shrink-0" />No visit photo</span>
                 })()}
+                {/* Purpose and cost centre on their own line, under the visit (the user, 2 Dec). */}
+                {(r.purpose || r.project) && !shots.get(r.id) && <span className="col-span-full pl-1 text-xs text-ink-500">{[r.purpose, r.project].filter(Boolean).join(' · ')}</span>}
                 {/* A Google road more than the tolerance longer than Google's own, with why (te_0165). */}
                 {roadsFor(c.ecode, d.day) && MODES[r.mode].perKm && shortExtra(r) && (
                   <span className="col-span-full flex items-start gap-1.5 pl-1 text-xs font-semibold text-cyrixRed-700"><Route className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -850,6 +915,8 @@ export const OBS = {
   daytrip:  { title: 'Day trip over the limit',  level: 'check',   icon: HandCoins, group: 'policy' },
   flightcap: { title: 'Flight over ₹12,000',     level: 'approve', icon: ShieldAlert, group: 'policy' },
   depoff:   { title: 'Outside the deputation state', level: 'approve', icon: MapPinOff, group: 'policy' },
+  // Home far from every ride of this month and the last (te_0192; the user, 3 Dec).
+  farhome:  { title: 'Away from home state', level: 'approve', icon: MapPinOff, group: 'home' },
   depout:   { title: 'Deputation DA outside its dates', level: 'approve', icon: BriefcaseBusiness, group: 'policy' },
   month:    { title: 'Over the monthly limit',   level: 'check',   icon: CalendarRange, group: 'km' },
   changed:  { title: 'Changed by an approver',   level: 'info',    icon: PencilLine, group: 'changes' },
@@ -879,6 +946,10 @@ export function claimObservations(data: ClaimData): Obs[] {
   const rule = data.rule, tol = Number(data.policy.km_tolerance_pct ?? 10), over = Number(data.policy.bill_over ?? 300)
   const metro = Number(data.policy.metro_extra_pct ?? 20)
   const items: Obs[] = []
+  if (data.far_home) {
+    const f = data.far_home
+    items.push({ kind: 'farhome', detail: `Home in ${f.home_state}; last 15 days claimed only in ${f.states}${f.extra > 0 ? ` · ₹${Math.round(f.extra)} extra DA` : ''} · no deputation or duty` })
+  }
   const dn = (d: string) => new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
   const changedLines = (data.adjustments ?? []).map(a => a.item_id)
   let nth = 0
@@ -897,10 +968,10 @@ export function claimObservations(data: ClaimData): Obs[] {
     detail: `${b.mode === 'hotel' ? `Room stay ${b.hotel ?? ''}${b.to ? ', ' + b.to : ''}` : `${b.mode[0].toUpperCase() + b.mode.slice(1)} ${b.from ?? '—'} → ${b.to ?? '—'}`} · ${b.booking_id} · ${money(Number(b.net))}` })
   const billed = new Set(data.bills.map(b => b.owner_id))
   // Bills on a line, none of whose amounts could be read.
-  const unread = (owner: string) => { const mine = data.bills.filter(b => b.owner_id === owner); return !nb(owner) && mine.length > 0 && mine.every(b => b.ocr_amount == null && b.typed_amount == null) }
-  const nb = (owner: string) => data.bills.some(b => b.owner_id === owner && b.not_bill)
+  const unread = (owner: string) => { const mine = data.bills.filter(b => b.owner_kind !== 'report' && b.owner_id === owner); return !nb(owner) && mine.length > 0 && mine.every(b => b.ocr_amount == null && b.typed_amount == null) }
+  const nb = (owner: string) => data.bills.some(b => b.owner_kind !== 'report' && b.owner_id === owner && b.not_bill)
   // The amount the person typed from a line's bill that could not be read (te_0133), said with what was claimed.
-  const keyed = (owner: string) => { const mine = data.bills.filter(b => b.owner_id === owner); return mine.length > 0 && mine.every(b => b.ocr_amount == null) ? mine.map(b => b.typed_amount).filter((x): x is number => x != null).map(Number).pop() ?? null : null }
+  const keyed = (owner: string) => { const mine = data.bills.filter(b => b.owner_kind !== 'report' && b.owner_id === owner); return mine.length > 0 && mine.every(b => b.ocr_amount == null) ? mine.map(b => b.typed_amount).filter((x): x is number => x != null).map(Number).pop() ?? null : null }
   const keyedText = (claimed: number, t: number) => `${billMatches(t, claimed) ? `${money(t)} typed from the bill` : `claimed ${money(claimed)}, ${money(t)} typed from the bill`}, which could not be read — open it and compare`
   // "Photo not possible" this month, on this claim and the person's others (te_0082), against the monthly limit.
   const setup = data.photo_setup
@@ -1002,7 +1073,7 @@ export function claimObservations(data: ClaimData): Obs[] {
         photo, with two hours either way for a photo taken late ("may be he reached there but clicked facility image after
         2hrs"); or it was paid on another date than the ride's (or the night after).
       */
-      const paidAt = m.perKm || !(r.fare ?? 0) ? null : data.bills.filter(b => b.owner_id === r.id && b.paid_at).map(b => b.paid_at as string).pop()
+      const paidAt = m.perKm || !(r.fare ?? 0) ? null : data.bills.filter(b => b.owner_kind !== 'report' && b.owner_id === r.id && b.paid_at).map(b => b.paid_at as string).pop()
       if (paidAt) {
         const i = d.rides.indexOf(r)
         const from = i > 0 ? shots.get(d.rides[i - 1].id)?.photo.shot_at : data.day_starts?.find(s => s.day === d.day)?.at

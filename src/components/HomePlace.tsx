@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ExternalLink, Home, LocateFixed } from 'lucide-react'
 import { Alert, Spinner } from '@/components/ui'
-import { mapLink, placeName, whereAmI, type Point } from '@/lib/geo'
+import { homeFix, mapLink, placeName, type Point } from '@/lib/geo'
 import { dayDate } from '@/lib/when'
 import { useSetHome } from '@/lib/travel'
 
@@ -29,7 +29,7 @@ export default function HomePlace({ home }: { home: (Point & { set_at: string })
 
   const mark = async () => {
     setError(null); setBusy(true)
-    try { await setHome.mutateAsync({ at: await whereAmI() }); setAsking(false) }
+    try { await setHome.mutateAsync({ at: await homeFix() }); setAsking(false) }
     catch (e) { setError(e instanceof Error ? e.message : 'Your home was not saved.') }
     finally { setBusy(false) }
   }

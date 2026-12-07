@@ -1,12 +1,15 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useSearchParams } from 'react-router-dom'
-import { Briefcase, Building2, House, IdCard, LocateFixed, Map as MapIcon, MapPin, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Briefcase, Building2, House, IdCard, LocateFixed, Map as MapIcon, MapPin, Pencil, Play, Plus, Route, Trash2 } from 'lucide-react'
+import Dialog from '@/components/Dialog'
 import PlacePicker from '@/components/PlacePicker'
 import PlaceMapDialog from '@/components/PlaceMapDialog'
 import Deputations from '@/components/Deputations'
+import Duties from '@/components/Duties'
 import VehicleApprovals from '@/components/VehicleApprovals'
 import Advances from '@/pages/Advances'
+import HowToVideo from '@/components/HowToVideo'
 import { useAsk } from '@/components/Ask'
 import { Alert, PageLoader, Spinner } from '@/components/ui'
 import { supabase } from '@/lib/supabase'
@@ -53,10 +56,20 @@ export default function MyPlaces() {
   const { data: workName } = useQuery({ queryKey: ['place', work?.lat, work?.lng], enabled: !!work, staleTime: Infinity, queryFn: () => placeName(work!) })
   const [markingWork, setMarkingWork] = useState(false)
   const [workOnMap, setWorkOnMap] = useState(false)
+  // Engineers set it by mistake as "where I work today" (E2223, E2472; the user, 2 Dec): a first work location asks
+  // whether they work at an office; one who travels to hospitals is told they need none, in red.
+  const [gate, setGate] = useState<null | 'here' | 'map' | 'field'>(null)
   const setWorkAt = async (at: { lat: number; lng: number }, how: 'here' | 'map', name: string) => {
-    if (!(await ask.confirm({ title: work ? 'Change your work?' : 'Set your work here?', body: name, yes: work ? 'Change work' : 'Set work' }))) return
+    if (!(await ask.confirm({ title: work ? 'Change your office?' : 'Set this place as your office?', body: `${name} · Home to office rides are not paid.`, yes: work ? 'Change office' : 'Set office' }))) return
     const { error: e } = await supabase.rpc('travel_set_work', { p_lat: at.lat, p_lng: at.lng, p_how: how })
     if (e) throw new Error(e.message)
+    await qc.invalidateQueries({ queryKey: ['te_work'] })
+  }
+  const clearWork = async () => {
+    if (!(await ask.confirm({ title: 'Remove your work location?', body: workName ?? undefined, yes: 'Remove' }))) return
+    setFail(null)
+    const { error: e } = await supabase.rpc('travel_clear_work')
+    if (e) { setFail(e.message); return }
     await qc.invalidateQueries({ queryKey: ['te_work'] })
   }
   const markWork = async () => {
@@ -72,7 +85,7 @@ export default function MyPlaces() {
   // Sent here to set a home first, as an advance is from it (te_0063).
   const need = (useLocation().state as { need?: string } | null)?.need
   const [params, setParams] = useSearchParams()
-  const tab = (['advance', 'deputation', 'vehicle'] as const).find(k => k === params.get('tab')) ?? 'home'
+  const tab = (['advance', 'deputation', 'vehicle', 'duty', 'video'] as const).find(k => k === params.get('tab')) ?? 'home'
   const [marking, setMarking] = useState(false)
   const [homeOnMap, setHomeOnMap] = useState(false)
   const setHomeAt = async (at: { lat: number; lng: number }, how: 'here' | 'map') => {
@@ -121,23 +134,28 @@ Changes left this month: ${Math.max(changes.limit - changes.used, 0)} of ${chang
   return (
     <div className="space-y-4">
       <h1 className="flex items-center gap-2 text-xl font-semibold text-ink-900"><IdCard className="h-5 w-5 text-teal-600" /> My profile</h1>
-      {/* Four tabs across a phone without scrolling: smaller words there (Vehicle added 2 Nov). */}
-      <div className="flex w-full rounded-xl bg-ink-100 p-1 sm:inline-flex sm:w-auto" role="tablist">
+      {/* Five tabs: a grid of three on a phone so none hide off screen; one row from sm (How to claim added 2 Dec). */}
+      <div className="grid w-full grid-cols-3 gap-1.5 rounded-xl bg-ink-100 p-1.5 sm:inline-flex sm:w-auto" role="tablist">
         {/* My advance before the deputation (the user, 28 Oct: "better move advance to My profile before deputation"). */}
-        {([['home', 'Home & places'], ['advance', 'Advance'], ['deputation', 'Deputation'], ['vehicle', 'Vehicle']] as const).map(([k, l]) => (
+        {/* Advance, Vehicle, Deputation, Special duty (the user, 3 Dec); Special duty for everybody since 3 Dec. */}
+        {([['home', 'Home & places'], ['advance', 'Advance'], ['vehicle', 'Vehicle'], ['deputation', 'Deputation'], ['duty', 'Special duty']] as const).map(([k, l]) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setParams(k === 'home' ? {} : { tab: k }, { replace: true })}
-            className={`flex-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-semibold sm:flex-none sm:px-4 sm:text-sm ${tab === k ? 'bg-surface text-ink-900 shadow-sm' : 'text-ink-500 hover:text-ink-800'}`}>
-            {l}
+            className={`whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-semibold sm:px-4 sm:text-sm ${tab === k ? 'bg-surface text-ink-900 shadow-sm ring-1 ring-ink-300' : 'bg-ink-200/50 text-ink-600 ring-1 ring-ink-200 hover:text-ink-800'}`}>
+            {k === 'home' ? <><span className="sm:hidden">Home</span><span className="hidden sm:inline">{l}</span></> : l}
           </button>
         ))}
+        <button type="button" role="tab" aria-selected={tab === 'video'} onClick={() => setParams({ tab: 'video' }, { replace: true })}
+          className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-semibold text-white sm:px-4 sm:text-sm bg-cyrixRed-600 ${tab === 'video' ? 'shadow-sm ring-2 ring-white/70' : 'hover:brightness-110'}`}>
+          <Play className="h-3.5 w-3.5" /> How to claim
+        </button>
       </div>
-      {tab === 'advance' ? <Advances inProfile /> : tab === 'deputation' ? <Deputations /> : tab === 'vehicle' ? <VehicleApprovals /> : <>
+      {tab === 'video' ? <HowToVideo /> : tab === 'advance' ? <Advances inProfile /> : tab === 'deputation' ? <Deputations /> : tab === 'vehicle' ? <VehicleApprovals /> : tab === 'duty' ? <Duties /> : <>
       {(fail || error) && <Alert kind="error">{fail ?? (error as Error).message}</Alert>}
       {home === null && <Alert kind="warning">{need ?? 'Home location is not yet set'}</Alert>}
       {/* Home and cost centre side by side from a tablet (the user, 26 Oct: "in desktop can we make home, cost center
           and deputation in same row?"). */}
       {/* One column on a phone that cannot grow past the screen: Safari widened it to the whole address and the cards ran off the right (the user, 30 Oct, iPhone). */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
       <div className="card flex min-w-0 flex-wrap content-start items-center gap-3 px-4 py-3">
         <span className={`${TILE} bg-emerald-100 text-emerald-700`}><House className="h-5 w-5" /></span>
         <div className="min-w-0 flex-1">
@@ -157,11 +175,12 @@ Changes left this month: ${Math.max(changes.limit - changes.used, 0)} of ${chang
           <p className="font-medium text-ink-900">Work</p>
           {work && <p className="truncate text-xs text-ink-500">{workName ?? `${work.lat.toFixed(4)}, ${work.lng.toFixed(4)}`} · since {new Date(work.set_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}{work.how === 'map' ? ' · set on the map' : ''}</p>}
         </div>
+        {work && <button type="button" className="btn-icon text-cyrixRed-600" aria-label="Remove work location" title="Remove" onClick={() => void clearWork()}><Trash2 className="h-4 w-4" /></button>}
         <div className="flex w-full gap-2">
-          <button type="button" className={`${work ? 'btn-secondary' : 'btn-primary'} flex-1`} disabled={markingWork} onClick={() => void markWork()}>
+          <button type="button" className={`${work ? 'btn-secondary' : 'btn-primary'} flex-1`} disabled={markingWork} onClick={() => (work ? void markWork() : setGate('here'))}>
             {markingWork ? <Spinner className="h-4 w-4" /> : <LocateFixed className="h-4 w-4" />} I'm at work
           </button>
-          <button type="button" className="btn-secondary flex-1" onClick={() => setWorkOnMap(true)}><MapIcon className="h-4 w-4" /> On the map</button>
+          <button type="button" className="btn-secondary flex-1" onClick={() => (work ? setWorkOnMap(true) : setGate('map'))}><MapIcon className="h-4 w-4" /> On the map</button>
         </div>
       </div>
       <div className="card flex min-w-0 items-start gap-3 px-4 py-3">
@@ -201,6 +220,32 @@ Changes left this month: ${Math.max(changes.limit - changes.used, 0)} of ${chang
             try { await rpc('te_save_place', { p_id: null, p_name: name || p.name.split(',')[0], p_lat: p.lat, p_lng: p.lng }); await refresh() } catch (e) { setFail((e as Error).message) }
           }}
           onClose={() => setAdding(false)} />
+      )}
+      {gate && (
+        <Dialog bare title="Where do you work each day?" onClose={() => setGate(null)}>
+          {gate === 'field' ? (
+            <div className="text-center">
+              <span className="mx-auto mb-3 grid h-12 w-12 place-items-center rounded-full bg-cyrixRed-50 text-cyrixRed-600"><Route className="h-6 w-6" /></span>
+              <h2 className="text-lg font-semibold text-cyrixRed-700">You don't need a work location</h2>
+              <p className="mt-1 text-sm text-ink-600">Start your day from home.</p>
+              <button type="button" className="btn-primary mt-5 w-full" onClick={() => setGate(null)}>OK</button>
+            </div>
+          ) : (
+            <>
+              <h2 className="mb-4 text-center text-lg font-semibold text-ink-900">Where do you work each day?</h2>
+              <button type="button" className="btn-press mb-3 flex w-full items-center gap-3 rounded-2xl border-2 border-indigo-300 bg-indigo-50/60 px-4 py-3 text-left transition-colors hover:border-indigo-500 hover:bg-indigo-100/70 dark:bg-indigo-500/10 dark:hover:bg-indigo-500/20"
+                onClick={() => { const g = gate; setGate(null); if (g === 'map') setWorkOnMap(true); else void markWork() }}>
+                <Building2 className="h-5 w-5 shrink-0 text-indigo-600" />
+                <span><b className="block text-ink-900">At an office</b><span className="text-xs text-ink-500">HO team or project office</span></span>
+              </button>
+              <button type="button" className="btn-press flex w-full items-center gap-3 rounded-2xl border-2 border-cyrixRed-300 bg-cyrixRed-50/40 px-4 py-3 text-left transition-colors hover:border-cyrixRed-500 hover:bg-cyrixRed-100/60"
+                onClick={() => setGate('field')}>
+                <Route className="h-5 w-5 shrink-0 text-cyrixRed-600" />
+                <span><b className="block text-ink-900">I travel to hospitals</b><span className="text-xs text-ink-500">Field engineer</span></span>
+              </button>
+            </>
+          )}
+        </Dialog>
       )}
       {workOnMap && (
         <PlacePicker title="Your work" start={work ? { name: workName ?? 'Work', lat: work.lat, lng: work.lng } : null} quick={[]} plain yes={work ? 'Move work here' : 'Set as work'}

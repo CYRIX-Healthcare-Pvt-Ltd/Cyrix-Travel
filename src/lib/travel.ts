@@ -135,8 +135,11 @@ export function useHome(employeeId: string | undefined) {
     enabled: !!employeeId,
     queryKey: ['travel', 'home', employeeId],
     queryFn: async () => {
-      const { data, error } = await supabase.from('travel_homes').select('lat, lng, set_at').eq('employee_id', employeeId!).maybeSingle()
+      const { data, error } = await supabase.from('travel_homes').select('lat, lng, set_at, state').eq('employee_id', employeeId!).maybeSingle()
       if (error) throw new Error(friendlyError(error))
+      // The home's district and state, looked up once from the map (te_0192): the check for claims away from the home state.
+      if (data && !data.state) void import('./claims').then(({ areaOf }) => areaOf(data.lat, data.lng))
+        .then(a => { if (a.state) void supabase.rpc('te_set_home_area', { p_district: a.district, p_state: a.state }) })
       return data as (Point & { set_at: string }) | null
     },
   })

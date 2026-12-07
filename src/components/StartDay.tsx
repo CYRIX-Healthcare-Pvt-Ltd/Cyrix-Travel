@@ -6,6 +6,7 @@ import Dialog from '@/components/Dialog'
 import { useAsk } from '@/components/Ask'
 import { Alert, Spinner } from '@/components/ui'
 import { supabase, friendlyError } from '@/lib/supabase'
+import FixAccess from '@/components/FixAccess'
 import { onlyApproximate, placeName, PRECISE_HELP, whereAmI, type Fix } from '@/lib/geo'
 import { endPreview, endingNextMorning, latePreview, openPreview, shortDay, startName, useMyDay, type DayStart } from '@/lib/dayStart'
 
@@ -116,9 +117,11 @@ export function StartConfirm({ onStarted, onClose, end = false, day, restart = f
       onClose()
     } catch (e) { setErr((e as Error).message) } finally { setBusy(false) }
   }
-  // Over 500 m the start is refused (te_0107; the user, 4 Nov): Try again only.
-  const rough = !!fix && fix.accuracy > 100
-  const tooRough = !!fix && fix.accuracy > 500
+  // Over 50 m the start is refused (te_0184, the user 3 Dec; was 500 m): Try again only.
+  const { data: within = 50 } = useQuery({ queryKey: ['te_pol', 'start_accuracy_m'], staleTime: 10 * 60_000,
+    queryFn: async () => { const { data } = await supabase.rpc('te_pol', { p_key: 'start_accuracy_m' }); return Number(data) || 50 } })
+  const rough = !!fix && fix.accuracy > within * 0.6
+  const tooRough = !!fix && fix.accuracy > within
 
   return (
     <Dialog title={restart ? 'Restart my day' : end ? (day ? `End ${shortDay(day)}` : 'End my day') : 'Start my day'} icon={restart ? <RotateCcw className="h-5 w-5 text-amber-600" /> : end ? <Sunset className="h-5 w-5 text-orange-500" /> : <Sunrise className="h-5 w-5 text-amber-500" />} onClose={onClose}>
@@ -137,9 +140,9 @@ export function StartConfirm({ onStarted, onClose, end = false, day, restart = f
           </>
         )}
         {restart && <input className={`input h-12 w-full text-base ${why.trim() ? '' : '!border-cyrixRed-400'}`} aria-label="Why" placeholder="Ticket no. or reason" value={why} onChange={e => { setWhy(e.target.value); setErr(null) }} />}
-        {tooRough ? <Alert kind="error">{onlyApproximate(fix) ? PRECISE_HELP : 'Location is not exact enough. Press Try again'}</Alert>
+        {tooRough ? <Alert kind="error">{onlyApproximate(fix) ? PRECISE_HELP : 'Location is not exact enough. Press Try again'}{onlyApproximate(fix) && <FixAccess />}</Alert>
           : rough && <Alert kind="warning">Location is rough. Try again</Alert>}
-        {err && <Alert kind="error">{err}</Alert>}
+        {err && <Alert kind="error">{err}{/location|approximate/i.test(err) && <FixAccess />}</Alert>}
         <div className="flex gap-2">
           {morning && !tooRough && !err ? (
             <button type="button" className="btn-secondary h-12 flex-1 justify-center whitespace-nowrap" disabled={busy} onClick={onClose}>Cancel</button>

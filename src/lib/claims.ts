@@ -2,7 +2,7 @@ import { googleKnown, googleRoutes, googleRoutesOn, keyOf, type KeptRoads, type 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { VehicleSpan } from '@/lib/vehicles'
 import {
-  ArrowLeftRight, Ban, BedDouble, Bike, Briefcase, Building2, Bus, Car, CarTaxiFront, ClipboardCheck, Cog, createLucideIcon, Construction, GraduationCap, Handshake, Hospital, House,
+  ArrowLeftRight, Ban, BedDouble, Bike, Briefcase, Building2, Bus, Car, CarTaxiFront, ClipboardCheck, Cog, createLucideIcon, Construction, Footprints, GraduationCap, Handshake, Hospital, House,
   Map as MapIcon, MapPin, Package, PackageOpen, Plane, Printer, ReceiptIndianRupee, Route, Smartphone, TrainFront, TramFront, Users, Utensils, Wrench, type LucideIcon,
 } from 'lucide-react'
 import type { CSSProperties } from 'react'
@@ -18,7 +18,7 @@ import type { Tone } from './tones'
   and other expenses, each with its bills.
 */
 
-export type ModeCode = 'bike' | 'car' | 'bus' | 'train' | 'metro' | 'auto' | 'taxi' | 'taxi_bike' | 'flight'
+export type ModeCode = 'bike' | 'car' | 'bus' | 'train' | 'metro' | 'auto' | 'taxi' | 'taxi_bike' | 'flight' | 'walk' | 'with'
 /** A motorbike with its rider, drawn as the icon set draws (it has no motorbike): Rapido, Uber Moto, Ola Bike. */
 const TaxiBike = createLucideIcon('TaxiBike', [
   ['circle', { cx: '5', cy: '17', r: '3', key: 'rear' }],
@@ -53,10 +53,16 @@ export const MODES: Record<ModeCode, { label: string; short?: string; color: str
   taxi:   { label: 'Uber / Taxi · Car', short: 'Taxi · Car', color: '#374151', onDark: '#B8C0CC', bg: '#E5E7EB', fg: '#111827', icon: CarTaxiFront, perKm: false },
   taxi_bike: { label: 'Uber / Taxi · Bike', short: 'Taxi · Bike', color: '#0D9488', onDark: '#2DD4BF', bg: '#CCFBF1', fg: '#134E4A', icon: TaxiBike, perKm: false },
   flight: { label: 'Flight', color: '#92400E', onDark: '#E0A46E', bg: '#FDE7D3', fg: '#7C2D12', icon: Plane, perKm: false },
+  // On foot where no vehicle goes, like Pamba to Sannidhanam (the user, 2 Dec): km by the footpath, ₹0, recorded only.
+  walk:   { label: 'Walk', color: '#65A30D', onDark: '#A3E635', bg: '#ECFCCB', fg: '#365314', icon: Footprints, perKm: false },
+  with:   { label: 'With colleague', color: '#0891B2', onDark: '#22D3EE', bg: '#CFFAFE', fg: '#164E63', icon: Users, perKm: false },
 }
 /** A mode's colour for text and icons, its lighter shade on a dark page: with the class "mode-ink" (or "mode-fill" in a drawing). */
 export const inkVars = (m: { color: string; onDark: string }) => ({ '--mc': m.color, '--mcd': m.onDark }) as CSSProperties
-export const MODE_ORDER: ModeCode[] = ['bike', 'car', 'auto', 'bus', 'train', 'metro', 'taxi_bike', 'taxi', 'flight']
+export const MODE_ORDER: ModeCode[] = ['bike', 'car', 'auto', 'bus', 'train', 'metro', 'walk', 'with', 'taxi_bike', 'taxi', 'flight']
+/** Walk for the test logins first (the user, 2 Dec). */
+// Walk and With colleague for everybody (the user, 3 Dec).
+export const walkFor = (_test: boolean) => true
 
 export const DA_KINDS = [
   { code: 'none', label: 'No DA' },
@@ -67,6 +73,8 @@ export const DA_KINDS = [
   { code: 'out_state_stay', label: 'Out of state, staying' },
   // Inside an approved deputation, in its state: the same for every grade (te_0075, te_policy deputation_da).
   { code: 'deputation', label: 'Deputation' },
+  // Inside an approved special duty (te_0188): the duty's own DA a day.
+  { code: 'duty', label: 'Special duty' },
   // Aurum (te_0123): outstation is per diem or actual food, each with a day's fixed misc; local has none.
   { code: 'aurum_actual', label: 'Outstation · food at actual' },
   { code: 'aurum_per_diem', label: 'Outstation · per diem' },
@@ -119,7 +127,7 @@ export const purposeLook = (purpose: string): { icon: LucideIcon; tone: Tone } =
 }
 export const DA_LOOKS: Record<DaKind, { icon: LucideIcon; tone: Tone }> = {
   none: { icon: Ban, tone: 'slate' }, in_district: { icon: MapPin, tone: 'green' }, out_district: { icon: Route, tone: 'sky' },
-  out_state: { icon: BedDouble, tone: 'indigo' }, out_state_stay: { icon: MapIcon, tone: 'violet' }, deputation: { icon: Briefcase, tone: 'amber' },
+  out_state: { icon: BedDouble, tone: 'indigo' }, out_state_stay: { icon: MapIcon, tone: 'violet' }, deputation: { icon: Briefcase, tone: 'amber' }, duty: { icon: Briefcase, tone: 'violet' },
   aurum_actual: { icon: Route, tone: 'sky' }, aurum_per_diem: { icon: MapIcon, tone: 'violet' }, aurum_per_diem_lodging: { icon: BedDouble, tone: 'indigo' }, aurum_per_diem_board: { icon: BedDouble, tone: 'green' },
 }
 
@@ -156,6 +164,8 @@ export interface Ride {
   route_alts?: KeptRoads | null
   /** Why a road more than the tolerance longer than Google's own was taken (te_0165). */
   route_why?: string | null
+  /** The colleague who paid the ride (te_0186), on a 'with' ride. */
+  with_id?: string | null
   /** Booked by the company (te_0042): it claims nothing, and its company cost is kept beside it. */
   company_booking?: string | null; company_amount?: number | null
   /** The return of a round-trip ticket whose fare is on another ride (te_0056): claims nothing, needs no bill. */
@@ -174,12 +184,15 @@ export interface Ride {
   ticket_no?: string
   /** Aurum service calls: the asset / MPT number and the service report number, kept on the ticket (te_0168). */
   asset_no?: string; service_report?: string
+  /** More tickets on the same ride, each with its own service report (te_0179; the user, 1 Dec). */
+  more?: MoreTicket[]
   /** Home to work or work to home: the daily commute, claiming nothing (te_0085). */
   commute?: boolean
   /** What autos usually cost a km where this one started: nearby rides, or the policy's rate (te_0051). */
   auto_norm?: { per_km: number; n: number; from: 'nearby' | 'policy' } | null
 }
-export interface Ticket { id: string; ticket_no: string; service_report: string | null; place: string | null; asset_no?: string | null }
+export interface Ticket { id: string; ticket_no: string; service_report: string | null; place: string | null; asset_no?: string | null; ride_id?: string | null }
+export interface MoreTicket { id: string; ticket_no: string; asset_no?: string; service_report?: string }
 export interface Hotel {
   id: string; name: string | null; amount: number; occupancy: 'single' | 'double'; metro: boolean
   shared_ecode?: string | null; shared_name?: string | null
@@ -251,6 +264,8 @@ export interface ClaimData {
   vehicles?: VehicleSpan[]
   /** Start my day (te_0104): the day it is asked from, and the claim month's starts. */
   day_start_from?: string | null; day_starts?: DayStart[]
+  /** The claimant's saved home and home circle in metres (te_0180), for how far from home each day started. */
+  home_ll?: { lat: number; lng: number } | null; home_limit?: number
   /** End my day (te_0109): the day it is asked from, and the claim month's ends. */
   day_end_from?: string | null; day_ends?: DayStart[]
   /** Restart my day (te_0170): when, where, why, and the end it replaced. */
@@ -302,10 +317,14 @@ export interface ClaimData {
   home_moves?: Array<{ at: string; km: number | null; first: boolean; how?: 'here' | 'map' }>
   /** How the home in use was set: by standing there, or on the map (te_0053). */
   home?: { how: 'here' | 'map'; set_at: string } | null
+  /** Last 15 days claimed only outside the home state, no deputation or duty (te_0193). */
+  far_home?: { home_state: string; home_district: string | null; set_at: string; from: string; to: string; states: string; extra: number } | null
   /** The company's bookings for this person in the month that no bill carries (te_0042). */
   company_unlinked?: CompanyBooking[]
   /** The person's approved deputations over the month (te_0075). */
   deputations?: Array<{ state: string; from_day: string; to_day: string }>
+  /** The person's approved special duties over the month (te_0188). */
+  duties?: import('@/lib/duty').DutySpan[]
 }
 /** One step of a claim's history (te_0025): who did what, when, and the note given. */
 export interface HistoryStep {
@@ -343,6 +362,8 @@ export function rideAmount(r: Pick<Ride, 'mode' | 'claimed_km' | 'fare'> & { com
   if (r.commute) return 0
   // What the company booked is not claimed (te_0042).
   if (r.company_booking) return 0
+  // On foot, or in a colleague's vehicle (te_0186): nothing to claim.
+  if (r.mode === 'walk' || r.mode === 'with') return 0
   if (r.mode === 'bike') return (r.claimed_km ?? 0) * (rule?.bike_rate ?? 5)
   if (r.mode === 'car') return (r.claimed_km ?? 0) * (rule?.car_rate ?? 11)
   return r.fare ?? 0
@@ -351,11 +372,12 @@ export function dayTotal(d: Day, rule: Rule | undefined) {
   return d.rides.reduce((t, r) => t + rideAmount(r, rule), 0) + (d.da_amount ?? 0) + (d.hotel?.amount ?? 0)
     + d.expenses.reduce((t, x) => t + (x.amount ?? 0), 0)
 }
-export function daFor(rule: Rule | undefined, kind: DaKind, purpose: string | null, office: string[], depDa = 800) {
+export function daFor(rule: Rule | undefined, kind: DaKind, purpose: string | null, office: string[], depDa = 800, dutyDa = 0) {
   if (!rule || (purpose && office.includes(purpose))) return 0
   return kind === 'in_district' ? rule.da_in_district : kind === 'out_district' ? rule.da_out_district
     : kind === 'out_state' ? rule.da_out_state : kind === 'out_state_stay' ? rule.da_out_state_stay
     : kind === 'deputation' ? depDa
+    : kind === 'duty' ? dutyDa
     : kind === 'aurum_actual' ? (rule.misc_day ?? 0)
     : kind === 'aurum_per_diem' ? (rule.per_diem ?? 0) + (rule.misc_day ?? 0)
     : kind === 'aurum_per_diem_lodging' ? Math.round((rule.per_diem ?? 0) * 0.5) + (rule.misc_day ?? 0)
@@ -515,7 +537,7 @@ async function railKm(a: Place, b: Place): Promise<{ km: number; line: [number, 
   } catch { return null }
 }
 /** How a mode's km is measured: along the tracks, through the air, or by road. */
-export const kmWay = (mode: ModeCode) => (RAIL_MODES.has(mode) ? 'rail' : mode === 'flight' ? 'air' : 'road')
+export const kmWay = (mode: ModeCode) => (RAIL_MODES.has(mode) ? 'rail' : mode === 'flight' ? 'air' : mode === 'walk' ? 'foot' : 'road')
 /**
  * Km between two places: along the tracks for a train or the metro, the straight line between the airports for a
  * flight, else by road from the free OSRM router on OpenStreetMap (the same as the trip module used). A rail route not
@@ -523,6 +545,16 @@ export const kmWay = (mode: ModeCode) => (RAIL_MODES.has(mode) ? 'rail' : mode =
  */
 export async function roadKm(a: Place, b: Place, mode?: ModeCode | null, opts?: { known?: boolean }): Promise<{ km: number; line: [number, number][]; alts?: RouteAlt[] } | null> {
   if (mode === 'flight') return { km: Math.round(distanceKm(a, b) * 10) / 10, line: [[a.lat, a.lng], [b.lat, b.lng]] }
+  // On foot: the footpaths and steps of the free OpenStreetMap router (a road that ends short of a hill temple does not).
+  if (mode === 'walk') {
+    const key = `foot;${a.lat.toFixed(5)},${a.lng.toFixed(5)};${b.lat.toFixed(5)},${b.lng.toFixed(5)}`
+    const had = roads.get(key)
+    if (had) return had
+    const p = askRouter(`https://routing.openstreetmap.de/routed-foot/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=full&geometries=geojson`, 15_000)
+    roads.set(key, p)
+    void p.then(v => { if (!v) roads.delete(key) })
+    return p
+  }
   if (mode && RAIL_MODES.has(mode)) {
     const rail = await railKm(a, b)
     if (rail) return rail
@@ -881,9 +913,15 @@ export async function autoDa(from: Place | null, places: Place[], stay: boolean)
   if (district) return stay ? 'out_state' : 'out_district'
   return 'in_district'
 }
-export const DA_RANK: Record<DaKind, number> = { none: 0, in_district: 1, out_district: 2, out_state: 3, out_state_stay: 4, deputation: 5, aurum_actual: 2, aurum_per_diem_board: 3, aurum_per_diem_lodging: 3, aurum_per_diem: 4 }
+export const DA_RANK: Record<DaKind, number> = { none: 0, in_district: 1, out_district: 2, out_state: 3, out_state_stay: 4, deputation: 5, duty: 6, aurum_actual: 2, aurum_per_diem_board: 3, aurum_per_diem_lodging: 3, aurum_per_diem: 4 }
 
 /** Straight-line km between two points. */
+/** km from home, or null without a home or a place (te_0180). */
+export function kmFromHome(home: { lat: number; lng: number } | null | undefined, lat: number | null | undefined, lng: number | null | undefined) {
+  return home && lat != null && lng != null ? distanceKm(home, { lat, lng }) : null
+}
+/** "0.4 km" under 10 km, "14 km" above. */
+export const homeKm = (k: number) => `${k < 10 ? k.toFixed(1) : Math.round(k)} km`
 export function distanceKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
   const rad = (x: number) => (x * Math.PI) / 180
   const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2
@@ -1230,7 +1268,7 @@ export function billMatches(amount: number | null | undefined, claimed: number |
 }
 /** The amount read off the last bill of a ride, hotel night or expense that could be read. */
 export function billRead(bills: Bill[], ownerId: string): number | null {
-  const read = bills.filter(b => b.owner_id === ownerId && b.ocr_amount != null && !b.not_bill)
+  const read = bills.filter(b => b.owner_kind !== 'report' && b.owner_id === ownerId && b.ocr_amount != null && !b.not_bill)
   return read.length ? Number(read[read.length - 1].ocr_amount) : null
 }
 /** A mode the grade's policy does not give (a car below MM3, a flight, a taxi…): it needs prior approval. */
@@ -1296,10 +1334,11 @@ export const useMyClaims = () => useQuery({
 })
 export const useClaim = (id: string | undefined) => useQuery({
   queryKey: ['te_claim', id], enabled: !!id,
-  queryFn: () => Promise.all([rpc<ClaimData>('te_claim', { p_claim: id }), rpc<VehicleSpan[]>('te_claim_vehicles', { p_claim: id }), rpc<{ from: string | null; starts: DayStart[]; end_from?: string | null; end_first_from?: string | null; ends?: DayStart[]; restarts?: Array<DayStart & { reason: string; ended_at: string }> }>('te_claim_starts', { p_claim: id }), rpc<string[]>('te_ticket_purposes')]).then(([d, v, s, tp]) => {
+  queryFn: () => Promise.all([rpc<ClaimData>('te_claim', { p_claim: id }), rpc<VehicleSpan[]>('te_claim_vehicles', { p_claim: id }), rpc<{ home?: { lat: number; lng: number } | null; home_limit?: number; from: string | null; starts: DayStart[]; end_from?: string | null; end_first_from?: string | null; ends?: DayStart[]; restarts?: Array<DayStart & { reason: string; ended_at: string }> }>('te_claim_starts', { p_claim: id }), rpc<string[]>('te_ticket_purposes')]).then(([d, v, s, tp]) => {
     setTicketPurposes(tp ?? null)
     d.vehicles = v ?? []
     d.day_start_from = s?.from ?? null; d.day_starts = s?.starts ?? []
+    d.home_ll = s?.home ?? null; d.home_limit = s?.home_limit ?? 3000
     d.day_end_from = s?.end_from ?? null; d.day_ends = s?.ends ?? []; d.day_restarts = s?.restarts ?? []; d.end_first_from = s?.end_first_from ?? null
     d.purposes = alphabetical(d.purposes ?? [], p => p)
     if (d.expense_kinds) d.expense_kinds = alphabetical(d.expense_kinds, k => k.label)

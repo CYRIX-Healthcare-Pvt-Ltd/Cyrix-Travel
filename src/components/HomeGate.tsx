@@ -6,7 +6,7 @@ import { useAsk } from '@/components/Ask'
 import { Alert, PageLoader, Spinner } from '@/components/ui'
 import { supabase } from '@/lib/supabase'
 import { useHomeChanges } from '@/lib/travel'
-import { placeName, whereAmI } from '@/lib/geo'
+import { homeFix, placeName } from '@/lib/geo'
 import type { Place } from '@/lib/claims'
 
 /*
@@ -51,7 +51,7 @@ export default function HomeGate({ children }: { children: ReactNode }) {
   const here = async () => {
     setBusy(true); setErr(null)
     try {
-      const at = await whereAmI()
+      const at = await homeFix()
       setOnMap({ at: { name: (await placeName(at)) ?? `${at.lat.toFixed(4)}, ${at.lng.toFixed(4)}`, lat: at.lat, lng: at.lng } })
     } catch (e) { fail('here', (e as Error).message) } finally { setBusy(false) }
   }
@@ -62,6 +62,9 @@ export default function HomeGate({ children }: { children: ReactNode }) {
     try { await save(p, gps ? 'here' : 'map', p.name && p.name !== '…' ? p.name : `${p.lat.toFixed(4)}, ${p.lng.toFixed(4)}`) }
     catch (e) { fail(from, (e as Error).message) }
   }
+
+  // Marked on the map: anywhere, no 200 m lock (the user, 1 Dec: "choose from app dont need 200 m lock").
+  const mapOpen = () => { setErr(null); setOnMap({ at: null }) }
 
   return (
     <div className="mx-auto flex max-w-md flex-col items-center px-2 pt-6 text-center sm:pt-12">
@@ -78,7 +81,7 @@ export default function HomeGate({ children }: { children: ReactNode }) {
           {err?.at === 'here' && <div className="mt-2 text-left"><Alert key={err.n} kind="error">{err.text}</Alert></div>}
         </div>
         <div>
-          <button type="button" className="btn-secondary h-14 w-full justify-center rounded-xl text-base" disabled={busy} onClick={() => { setErr(null); setOnMap({ at: null }) }}>
+          <button type="button" className="btn-secondary h-14 w-full justify-center rounded-xl text-base" disabled={busy} onClick={mapOpen}>
             <MapIcon className="h-5 w-5" /> Mark it on the map
           </button>
           {err?.at === 'map' && <div className="mt-2 text-left"><Alert key={err.n} kind="error">{err.text}</Alert></div>}

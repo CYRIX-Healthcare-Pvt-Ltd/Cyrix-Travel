@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Navigate, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { Camera, CloudUpload, LayoutGrid, MapPin, Moon, Trash2, X } from 'lucide-react'
+import { Camera, LayoutGrid, MapPin, Moon, Trash2, X } from 'lucide-react'
 import VisitCamera from '@/components/VisitCamera'
 import { EndDayButton, RestartDayButton, StartArt, StartDayButton, startPreview, startTitle, useMyEnds, useMyStarts } from '@/components/StartDay'
 import { openPreview, shortDay, startName, useMyDay, type DayStart } from '@/lib/dayStart'
 import { useAsk } from '@/components/Ask'
 import { Alert, PageLoader } from '@/components/ui'
-import { useAuth } from '@/contexts/AuthContext'
-import { clock, clockOf, deletePhoto, nightOf, flushQueue, lateBy, queued, useMyPhotos, usePhotoUrls, useVisitSetup, type VisitPhoto } from '@/lib/visits'
+import { clock, clockOf, deletePhoto, nightOf, lateBy, useMyPhotos, usePhotoUrls, useVisitSetup, type VisitPhoto } from '@/lib/visits'
 
 /*
   Visit photos (te_0082): a photo of each hospital reached, taken here in the app's camera; a ride for a purpose that
@@ -18,6 +17,8 @@ import { clock, clockOf, deletePhoto, nightOf, flushQueue, lateBy, queued, useMy
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const now = new Date(), today = ymd(now)
 const thisMonth = { from: ymd(new Date(now.getFullYear(), now.getMonth(), 1)), to: today }
+// Last month too (the user, 1 Dec: "in visit photos add last month before custom").
+const lastMonth = { from: ymd(new Date(now.getFullYear(), now.getMonth() - 1, 1)), to: ymd(new Date(now.getFullYear(), now.getMonth(), 0)) }
 /*
   Photos per row, 2 to 5, kept on this phone (the user, 30 Oct: "add photo grid size option also ie 2 per row, 3,4,5").
   From 4 a row the photo carries only its time; a press opens it with the place.
@@ -28,13 +29,13 @@ const COLS_KEY = 'te.photoCols'
 const keptCols = (): Cols => { try { const n = Number(localStorage.getItem(COLS_KEY)); return n in COLS ? (n as Cols) : 2 } catch { return 2 } }
 
 export default function VisitPhotos() {
-  const { employee } = useAuth()
   const ask = useAsk()
   const qc = useQueryClient()
   const { data: setup, isLoading: loadingSetup } = useVisitSetup()
-  const [custom, setCustom] = useState(false)
+  const [period, setPeriod] = useState<'this' | 'last' | 'custom'>('this')
+  const custom = period === 'custom'
   const [span, setSpan] = useState({ from: ymd(new Date(now.getFullYear(), now.getMonth() - 1, 1)), to: today })
-  const { from, to } = custom ? (span.from <= span.to ? span : { from: span.to, to: span.from }) : thisMonth
+  const { from, to } = custom ? (span.from <= span.to ? span : { from: span.to, to: span.from }) : period === 'last' ? lastMonth : thisMonth
   const { data, isLoading } = useMyPhotos(from, to)
   const urls = usePhotoUrls((data ?? []).map(p => p.path)).data ?? {}
   // Start my day (te_0104): pressed first each day, then the camera; the day's start is its first tile, drawn.
@@ -53,26 +54,12 @@ export default function VisitPhotos() {
   // Today started and not ended: End my day (te_0109). Ended: no more photos today.
   const ended = !!myDay?.end || (ends ?? []).some(e => e.day === today)
   const [note, setNote] = useState<{ kind: 'success' | 'info' | 'error'; text: string } | null>(null)
-  const [waiting, setWaiting] = useState(0)
   const [open, setOpen] = useState<VisitPhoto | null>(null)
   const [cols, setCols] = useState<Cols>(keptCols)
   const pickCols = (n: Cols) => { setCols(n); try { localStorage.setItem(COLS_KEY, String(n)) } catch { /* kept for this visit only */ } }
 
   const refresh = useCallback(() => qc.invalidateQueries({ queryKey: ['te_my_photos'] }), [qc])
-  // What waited for a signal goes when the page opens and whenever the phone comes back online.
-  const flush = useCallback(async () => {
-    if (!employee) return
-    const { sent, refused } = await flushQueue(employee.id)
-    setWaiting((await queued(employee.id)).length)
-    if (sent) { await refresh(); setNote({ kind: 'success', text: sent === 1 ? 'The waiting photo is sent' : `${sent} waiting photos are sent` }) }
-    if (refused.length) setNote({ kind: 'error', text: refused.join('\n') })
-  }, [employee, refresh])
-  useEffect(() => {
-    void flush()
-    const on = () => void flush()
-    window.addEventListener('online', on)
-    return () => window.removeEventListener('online', on)
-  }, [flush])
+  // What waited for a signal is sent by the bar on every page (WaitingPhotos).
 
   if (loadingSetup) return <PageLoader />
   if (!setup?.on) return <Navigate to="/" replace />
@@ -112,18 +99,12 @@ export default function VisitPhotos() {
       )}
       {myDay && !mustStart && ended && !tripDay && <RestartDayButton />}
       {note && <Alert kind={note.kind}>{note.text}</Alert>}
-      {waiting > 0 && (
-        <div className="flex flex-wrap items-center gap-2 rounded-xl bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900 ring-1 ring-amber-200">
-          <CloudUpload className="h-4 w-4" />{waiting === 1 ? '1 photo waiting for signal' : `${waiting} photos waiting for signal`}
-          <button type="button" className="ml-auto text-sm font-semibold underline" onClick={() => void flush()}>Send now</button>
-        </div>
-      )}
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="inline-flex rounded-xl bg-ink-100 p-1" role="tablist">
-          {([[false, 'This month'], [true, 'Custom']] as const).map(([k, l]) => (
-            <button key={l} type="button" role="tab" aria-selected={custom === k} onClick={() => setCustom(k)}
-              className={`rounded-lg px-3 py-1.5 text-sm font-semibold sm:px-4 ${custom === k ? 'bg-surface text-ink-900 shadow-sm' : 'text-ink-500 hover:text-ink-800'}`}>{l}</button>
+          {([['this', 'This month'], ['last', 'Last month'], ['custom', 'Custom']] as const).map(([k, l]) => (
+            <button key={k} type="button" role="tab" aria-selected={period === k} onClick={() => setPeriod(k)}
+              className={`rounded-lg px-3 py-1.5 text-sm font-semibold sm:px-4 ${period === k ? 'bg-surface text-ink-900 shadow-sm' : 'text-ink-500 hover:text-ink-800'}`}>{l}</button>
           ))}
         </div>
         <div className="inline-flex items-center rounded-xl bg-ink-100 p-1" role="group" aria-label="Photos per row">
@@ -144,7 +125,7 @@ export default function VisitPhotos() {
       )}
 
       {isLoading ? <PageLoader /> : days.length === 0 ? (
-        <div className="card p-6 text-center text-sm text-ink-500">No visit photos {custom ? 'in these dates' : 'this month'}.</div>
+        <div className="card p-6 text-center text-sm text-ink-500">No visit photos {custom ? 'in these dates' : period === 'last' ? 'last month' : 'this month'}.</div>
       ) : days.map(day => {
         // Oldest first, between the start and the end (the user, 4 Nov: "the visit order not correct").
         const list = (data ?? []).filter(p => p.day === day).sort((a, b) => Date.parse(a.shot_at) - Date.parse(b.shot_at)), st = starts.find(s => s.day === day), en = (ends ?? []).find(e => e.day === day)
@@ -218,7 +199,7 @@ export default function VisitPhotos() {
         </div>
       )}
 
-      {camera && <VisitCamera forDay={typeof camera === 'string' ? camera : null} onClose={() => setCamera(false)} onDone={(text, q) => { setCamera(false); setNote({ kind: q ? 'info' : 'success', text }); void refresh(); if (q && employee) void queued(employee.id).then(l => setWaiting(l.length)) }} />}
+      {camera && <VisitCamera forDay={typeof camera === 'string' ? camera : null} onClose={() => setCamera(false)} onDone={(text, q) => { setCamera(false); setNote({ kind: q ? 'info' : 'success', text }); void refresh() }} />}
     </div>
   )
 }
