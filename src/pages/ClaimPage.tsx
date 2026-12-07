@@ -53,7 +53,8 @@ export default function ClaimPage() {
   // Deleting any claim is SW Admin's alone (te_0028; the user, 18 Oct: "only for swadmin").
   const { isSwAdmin } = useAuth()
   const ask = useAsk()
-  const openDay = (d: Day, replace = false, chosen = false) => nav(`/claim/${id}/day`, { state: { day: d, chosen }, replace })
+  // ready: from End my day, the day filled from its photos (te_0200).
+  const openDay = (d: Day, replace = false, chosen = false, ready?: string) => nav(`/claim/${id}/day`, { state: { day: d, chosen, ...(ready ? { ready } : {}) }, replace })
   const [map, setMap] = useState<{ days: Day[]; title: string; focus?: string } | null>(null)
   const [note, setNote] = useState('')
   // The decision panel says its own result, where the button was pressed (the user, 17 Oct).
@@ -117,8 +118,8 @@ export default function ClaimPage() {
   // Arriving from "Add a day" with its date: open that day once.
   const want = search.get('add')
   if (want && data) {
-    const have = data.days.find(d => d.day === want)
-    window.setTimeout(() => { setSearch({}, { replace: true }); openDay(have ?? blankDay(want), false, true) }, 0)
+    const have = data.days.find(d => d.day === want), ready = search.get('ready')
+    window.setTimeout(() => { setSearch({}, { replace: true }); openDay(have ?? blankDay(want), !!ready, true, ready ?? undefined) }, 0)
   }
   if (isLoading) return <PageLoader />
   if (error || !data) return <Alert kind="error">{(error as Error)?.message ?? 'That claim could not be opened.'}</Alert>

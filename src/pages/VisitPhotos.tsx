@@ -3,11 +3,17 @@ import { Navigate, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { Camera, LayoutGrid, MapPin, Moon, Trash2, X } from 'lucide-react'
 import VisitCamera from '@/components/VisitCamera'
-import { EndDayButton, RestartDayButton, StartArt, StartDayButton, startPreview, startTitle, useMyEnds, useMyStarts } from '@/components/StartDay'
+import { EndDayButton, RestartDayButton, StartArt, StartDayButton, startPreview, startTitle, useDayReady, useMyEnds, useMyStarts } from '@/components/StartDay'
 import { openPreview, shortDay, startName, useMyDay, type DayStart } from '@/lib/dayStart'
 import { useAsk } from '@/components/Ask'
 import { Alert, PageLoader } from '@/components/ui'
-import { clock, clockOf, deletePhoto, nightOf, lateBy, useMyPhotos, usePhotoUrls, useVisitSetup, type VisitPhoto } from '@/lib/visits'
+import { answerPhoto, clock, clockOf, deletePhoto, keepLast, keptLast, nightOf, lateBy, useAskSetup, useMyPhotos, usePhotoUrls, useVisitSetup, type PhotoAnswer, type VisitPhoto } from '@/lib/visits'
+import AskVisit, { answerText } from '@/components/AskVisit'
+import { useAuth } from '@/contexts/AuthContext'
+import { lineKm } from '@/lib/geo'
+import { MODES, purposeLook, todayIso } from '@/lib/claims'
+import { TONE_TEXT } from '@/lib/tones'
+import { isTestLogin } from '@/lib/routeShots'
 
 /*
   Visit photos (te_0082): a photo of each hospital reached, taken here in the app's camera; a ride for a purpose that
@@ -56,6 +62,22 @@ export default function VisitPhotos() {
   const [note, setNote] = useState<{ kind: 'success' | 'info' | 'error'; text: string } | null>(null)
   const [open, setOpen] = useState<VisitPhoto | null>(null)
   const [cols, setCols] = useState<Cols>(keptCols)
+  // Asked as each photo is saved (te_0200): test logins first.
+  const { employee } = useAuth()
+  const askOn = isTestLogin(employee?.ecode)
+  // The questions' lists ready before the camera, so they show at once (and with no signal).
+  useAskSetup(askOn)
+  const dayReady = useDayReady()
+  const [asking, setAsking] = useState<{ path: string; day: string; title: string; last: PhotoAnswer | null } | null>(null)
+  const photoDone = (text: string, q: boolean, at?: { lat: number; lng: number; place: string | null; path?: string }) => {
+    const day = typeof camera === 'string' ? camera : todayIso()
+    setCamera(false); setNote({ kind: q ? 'info' : 'success', text }); void refresh()
+    if (!askOn || !at?.path) return
+    const before = (data ?? []).filter(p => p.day === day).sort((a, b) => Date.parse(b.shot_at) - Date.parse(a.shot_at))
+    // A second photo where the last one was answered is the same visit: not asked again.
+    if (before[0]?.answer && lineKm(before[0], at) * 1000 <= (setup?.near_m ?? 300)) return
+    setAsking({ path: at.path, day, title: (at.place ?? '').split(',')[0].trim() || 'Visit photo', last: keptLast(day) ?? before.find(p => p.answer)?.answer ?? null })
+  }
   const pickCols = (n: Cols) => { setCols(n); try { localStorage.setItem(COLS_KEY, String(n)) } catch { /* kept for this visit only */ } }
 
   const refresh = useCallback(() => qc.invalidateQueries({ queryKey: ['te_my_photos'] }), [qc])
@@ -84,7 +106,7 @@ export default function VisitPhotos() {
                 <span className="inline-flex items-center justify-center gap-2 whitespace-nowrap"><Moon className="h-5 w-5" /> Visit of {shortDay(tripDay)}</span>
               </button>
             )}
-            <EndDayButton day={tripDay} />
+            <EndDayButton day={tripDay} onEnded={dayReady.on ? dayReady.ended : undefined} />
           </div>
         </div>
       )}
@@ -94,7 +116,7 @@ export default function VisitPhotos() {
           <button type="button" className="btn-primary btn-go h-12 w-full text-base sm:w-auto sm:px-6" onClick={() => { setNote(null); setCamera(true) }}>
             <Camera className="h-5 w-5" /> Take visit photo
           </button>
-          {(myDay?.required || startPreview) && <EndDayButton />}
+          {(myDay?.required || startPreview) && <EndDayButton onEnded={dayReady.on ? dayReady.ended : undefined} />}
         </div>
       )}
       {myDay && !mustStart && ended && !tripDay && <RestartDayButton />}
@@ -135,7 +157,7 @@ export default function VisitPhotos() {
               {new Date(day + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}
               {list.length > 0 && <span className="ml-2 text-xs font-normal text-ink-500">{list.length} {list.length === 1 ? 'photo' : 'photos'}</span>}
             </h2>
-            <div className={`grid ${COLS[cols]}`}>
+            <div className={`grid ${COLS[cols]} ${list.some(p => p.answer) ? 'gap-y-4 pt-2' : ''}`}>
               {/* The day's start: a drawn picture, its place and time, nothing to change or delete. */}
               {st && (
                 <div className={`card overflow-hidden text-left ${cols >= 4 ? '!rounded-lg' : ''}`}>
@@ -151,14 +173,23 @@ export default function VisitPhotos() {
               )}
               {list.map(p => {
                 const late = lateBy(p)
+                // How he came and why (te_0200): the mode on the card's top edge, the purpose under the place.
+                const a = p.answer, m = a ? MODES[a.mode] : null, MI = m?.icon, look = a ? purposeLook(a.purpose) : null
                 return (
-                  <button key={p.id} type="button" className={`card overflow-hidden text-left ${cols >= 4 ? '!rounded-lg' : ''}`} onClick={() => setOpen(p)}>
+                  <div key={p.id} className="relative">
+                  {m && MI && (
+                    <span className="pointer-events-none absolute -top-2.5 left-2 z-10 inline-flex items-center gap-1 rounded-full px-2 py-px text-[11px] font-semibold leading-4" style={{ background: m.bg, color: m.fg, boxShadow: `0 0 0 1px ${m.color}` }}>
+                      <MI className="h-3 w-3" />{cols < 4 && <>{m.short ?? m.label}{a?.fare ? ` · ₹${Math.round(a.fare)}` : ''}</>}
+                    </span>
+                  )}
+                  <button type="button" className={`card w-full overflow-hidden text-left ${cols >= 4 ? '!rounded-lg' : ''}`} style={m ? { boxShadow: `0 0 0 1.5px ${m.color}` } : undefined} onClick={() => setOpen(p)}>
                     <div className={`relative bg-ink-100 ${cols >= 4 ? 'aspect-square' : 'aspect-[4/3]'}`}>
                       {p.path && urls[p.path] ? <img src={urls[p.path]} alt={p.place ?? 'Visit photo'} className="h-full w-full object-cover" loading="lazy" /> : <div className="grid h-full place-items-center p-1 text-center text-xs text-ink-400">{p.path ? '' : cols >= 4 ? '' : 'Removed after payment'}</div>}
                       {cols >= 4 && <span className={`absolute bottom-1 left-1 rounded px-1 text-[10px] font-medium leading-4 text-white ${nightOf(p) ? 'bg-indigo-700/90' : 'bg-black/60'}`}>{nightOf(p) && <Moon className="mr-0.5 inline h-2.5 w-2.5" />}{clock(p.shot_at)}</span>}
                     </div>
                     {cols < 4 && <div className={`space-y-0.5 ${cols === 3 ? 'px-2 py-1.5' : 'px-2.5 py-2'}`}>
                       <p className="truncate text-sm font-semibold text-ink-900">{p.place ?? 'Place not named'}</p>
+                      {a && look && <p className={`truncate text-xs font-semibold ${TONE_TEXT[look.tone]}`}>{a.purpose}{a.tickets?.length ? ` · ${a.tickets.join(', ')}` : ''}</p>}
                       <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-ink-500">
                         {nightOf(p) ? <span className="inline-flex items-center gap-1 font-semibold text-indigo-700"><Moon className="h-3 w-3" />{clockOf(p)}</span> : clock(p.shot_at)}
                         {p.on && <span className={`rounded px-1.5 py-px font-semibold ${p.on === 'draft' ? 'bg-ink-100 text-ink-700' : 'bg-sky-100 text-sky-800'}`}>{p.on === 'draft' ? 'On a draft' : `On ${p.on}`}</span>}
@@ -166,6 +197,7 @@ export default function VisitPhotos() {
                       </p>
                     </div>}
                   </button>
+                  </div>
                 )
               })}
               {/* The day's end (te_0109): last, drawn, nothing to change or delete. */}
@@ -199,7 +231,14 @@ export default function VisitPhotos() {
         </div>
       )}
 
-      {camera && <VisitCamera forDay={typeof camera === 'string' ? camera : null} onClose={() => setCamera(false)} onDone={(text, q) => { setCamera(false); setNote({ kind: q ? 'info' : 'success', text }); void refresh() }} />}
+      {camera && <VisitCamera forDay={typeof camera === 'string' ? camera : null} onClose={() => setCamera(false)} onDone={photoDone} />}
+      {dayReady.popup}
+      {asking && <AskVisit title={asking.title} day={asking.day} last={asking.last} ticketLook={askOn}
+        onSave={async a => {
+          await answerPhoto(asking.path, a)
+          keepLast(asking.day, a); setAsking(null)
+          setNote({ kind: 'success', text: `Photo saved · ${answerText(a)}` }); void refresh()
+        }} />}
     </div>
   )
 }

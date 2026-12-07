@@ -60,7 +60,7 @@ export default function Shell() {
       user={{ name: employee?.full_name, code: employee?.ecode, avatar: employee?.avatar }}
       onSignOut={handleSignOut}
       profileTo="/profile"
-      phoneBar={['/', '/claims', '/approvals', '/profile']}
+      phoneBar={photos ? ['/', '/claims', '/photos', '/approvals'] : ['/', '/claims', '/approvals', '/profile']}
       actions={<><FeedbackButton /><Bell /></>}
     >
       <WaitingPhotos />

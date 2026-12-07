@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import VisitCamera from '@/components/VisitCamera'
 import VisitThumb from '@/components/VisitThumb'
-import { clock, lastGoing, lateBy, matchPhotos, metres, needsPhoto, photoNear, photoOrder, endOf } from '@/lib/visits'
+import { clock, dayAnswers, lastGoing, lateBy, matchPhotos, metres, needsPhoto, photoNear, photoOrder, endOf, type PhotoAnswer } from '@/lib/visits'
 import { homeLimit, endedNextMorning, shortDay, startName, stayMinutes, stayText, useMyDay } from '@/lib/dayStart'
 import { photosPreview, previewPhotos } from '@/lib/previewPhotos'
 import { StartConfirm } from '@/components/StartDay'
@@ -70,7 +70,8 @@ function BillHint({ value, read }: { value: number | null | undefined; read: num
 /*
   What is typed is kept in this browser until it is saved, so going back and coming again finds it as
   it was (the user, 21 Oct: "when I go back and click edit, purpose, project, all are gone, need to save
-  then back"). One copy for a day already on the claim, one for a day not saved yet.
+  then back"). One copy for a day already on the claim, and one for each date not saved yet (the user, 7 Dec: E1837's
+  4th and 7th, neither saved, were one copy in his draft, so clearing the 7th took the 4th with it).
 */
 type Kept = { day: Day; hdr: { project: string; base: string; mobile: string } }
 const keptKey = (claim: string, day: string | null) => `te-form:${claim}:${day ?? 'new'}`
@@ -80,11 +81,28 @@ function readKept(key: string): Kept | null {
 function writeKept(key: string, k: Kept | null) {
   try { if (k) localStorage.setItem(key, JSON.stringify(k)); else localStorage.removeItem(key) } catch { /* a private window keeps nothing */ }
 }
+/** A date not saved yet: its own copy, or the draft's one copy from before 7 Dec when it is that date's (moved to it). */
+function keptNew(claim: string, day: string): Kept | null {
+  const own = readKept(keptKey(claim, `new:${day}`))
+  if (own) return own
+  const old = readKept(keptKey(claim, null))
+  if (!old || old.day.day !== day) return null
+  writeKept(keptKey(claim, `new:${day}`), old); writeKept(keptKey(claim, null), null)
+  return old
+}
+/** Every copy kept for a claim, when its draft is discarded. */
+function dropKept(claim: string) {
+  try { for (const k of Object.keys(localStorage)) if (k.startsWith(`te-form:${claim}:`)) localStorage.removeItem(k) } catch { /* nothing kept */ }
+}
 
-export default function DayEditor({ data, initial: raw, chosen = false, onClose }: {
+export default function DayEditor({ data, initial: raw, chosen = false, ready = false, extras = false, onClose }: {
   data: ClaimData; initial: Day
   /** Opened on a date picked from the calendar: a kept new day takes that date. */
   chosen?: boolean
+  /** From End my day (te_0200): "Your day is ready", its rides filled from the day's photos as it opens. */
+  ready?: boolean
+  /** "Any other expenses today?" Yes (te_0200): opened at Other expenses. */
+  extras?: boolean
   onClose: () => void
 }) {
   const qc = useQueryClient()
@@ -92,9 +110,9 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
   const { employee } = useAuth()
   const ask = useAsk()
   const saved = data.days.some(x => x.id === initial.id)
-  const key = keptKey(data.claim.id, saved ? initial.id : null)
+  const key = keptKey(data.claim.id, saved ? initial.id : `new:${initial.day}`)
   const header = { project: data.claim.project ?? '', base: data.claim.base_location ?? '', mobile: data.claim.mobile ?? '' }
-  const [kept] = useState(() => readKept(key))
+  const [kept] = useState(() => (saved ? readKept(key) : keptNew(data.claim.id, initial.day)))
   const start: Day = kept ? { ...kept.day, ...(chosen && !saved ? { day: initial.day } : {}) } : initial
   const [d, setD] = useState<Day>(start)
   const [picking, setPicking] = useState<{ ride: string; end: 'from' | 'to' } | null>(null)
@@ -183,7 +201,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
       if (paths.length) await supabase.storage.from('te-bills').remove(paths)
       const { error: de } = await supabase.rpc('te_delete_claim', { p_claim: c.id })
       if (de) throw de
-      writeKept(key, null); writeKept(keptKey(c.id, null), null)
+      dropKept(c.id)
       void qc.invalidateQueries({ queryKey: ['te_my_claims'] }); void qc.invalidateQueries({ queryKey: ['te_summary'] })
       nav('/claims', { replace: true })
     } catch (e) { setErr(friendlyError(e as never)) } finally { setBusy(false) }
@@ -410,28 +428,41 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
   const fillOn = !!setup?.on
   const [filling, setFilling] = useState(false)
   const stopsFromPhotos = () => {
-    const stops: Array<{ lat: number; lng: number; place: string | null }> = []
+    const stops: Array<{ lat: number; lng: number; place: string | null; ids: string[] }> = []
     for (const p of dayPhotos) {
       const last = stops[stops.length - 1]
-      if (last && distanceKm(last, p) * 1000 <= (setup?.near_m ?? 300)) continue
-      stops.push({ lat: p.lat, lng: p.lng, place: p.place })
+      if (last && distanceKm(last, p) * 1000 <= (setup?.near_m ?? 300)) { last.ids.push(p.id); continue }
+      stops.push({ lat: p.lat, lng: p.lng, place: p.place, ids: [p.id] })
     }
     return stops
   }
+  /*
+    What was answered at each photo and at End my day (te_0200): the ride's mode, purpose, fare and tickets. A ride with
+    no answer is left to choose, as before.
+  */
+  const fromAnswer = (a: PhotoAnswer | null | undefined): Partial<Ride> => a && MODES[a.mode] ? {
+    mode: a.mode, mode_unset: false, purpose: data.purposes.includes(a.purpose) ? a.purpose : null,
+    ...(MODES[a.mode].perKm ? {} : { fare: a.fare ?? (a.mode === 'walk' || a.mode === 'with' ? 0 : null) }),
+    ...(a.tickets?.length ? { ticket_no: a.tickets[0], more: a.tickets.slice(1).map(t => ({ id: newId(), ticket_no: t, asset_no: '', service_report: '' })) } : {}),
+  } : { mode_unset: true }
   const fillRides = async () => {
     setFilling(true)
     try {
+      const said = d.day ? await dayAnswers(d.day).catch(() => null) : null
       const stops = await Promise.all(stopsFromPhotos().map(async p => {
         const known = await rpc<string | null>('te_place_at', { p_lat: p.lat, p_lng: p.lng }).catch(() => null)
-        return { place: { name: known ?? ((p.place ?? '').split(',')[0].trim() || 'Visit photo'), lat: p.lat, lng: p.lng } as Place, named: !known }
+        return { place: { name: known ?? ((p.place ?? '').split(',')[0].trim() || 'Visit photo'), lat: p.lat, lng: p.lng } as Place, named: !known,
+          answer: p.ids.map(id => said?.photos[id]).find(Boolean) ?? null }
       }))
       const first = startPlace ?? stops.shift()?.place ?? null
       if (!first) return
-      const ends = [...stops, ...(endPlace && (!stops.length || distanceKm(stops[stops.length - 1].place, endPlace) > 0.05) ? [{ place: endPlace, named: false }] : [])]
+      const lastStop = stops[stops.length - 1]
+      if (lastStop && endPlace && distanceKm(lastStop.place, endPlace) <= 0.05) lastStop.answer ??= said?.end ?? null
+      const ends = [...stops, ...(endPlace && (!stops.length || distanceKm(stops[stops.length - 1].place, endPlace) > 0.05) ? [{ place: endPlace, named: false, answer: said?.end ?? null }] : [])]
       const project = carry().project
       let from = first
       const rides: Ride[] = ends.map(e => {
-        const r: Ride = { ...blankRide(from, { purpose: null, project }), to_name: e.place.name, to_lat: e.place.lat, to_lng: e.place.lng, to_named: e.named, mode_unset: true }
+        const r: Ride = { ...blankRide(from, { purpose: null, project }), to_name: e.place.name, to_lat: e.place.lat, to_lng: e.place.lng, to_named: e.named, ...fromAnswer(e.answer) }
         from = e.place
         return r
       })
@@ -442,6 +473,18 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
       }))
     } finally { setFilling(false) }
   }
+  // Your day is ready (te_0200): filled once as it opens, when it has no rides yet and its home is known.
+  const autoFilled = useRef(false)
+  useEffect(() => {
+    if (!ready || autoFilled.current || !fillOn || !homeReady || d.rides.length || (!dayPhotos.length && !(startPlace && endPlace))) return
+    autoFilled.current = true
+    void fillRides().then(() => { if (extras) window.setTimeout(() => document.getElementById('other-expenses')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 400) })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, fillOn, homeReady, d.rides.length, dayPhotos.length])
+  // A day already filled opens at Other expenses straight away.
+  useEffect(() => {
+    if (extras && initial.rides.length) window.setTimeout(() => document.getElementById('other-expenses')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 600)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const stopFor = useRef<{ ride: string; next: string } | null>(null)
   const addStop = (i: number) => {
     const nx = d.rides[i]
@@ -893,14 +936,14 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
           {/* Phones: icons only, title in the same row (the user, 2 Dec). */}
           <span className="flex min-w-0 items-center gap-2">
             <button type="button" onClick={onClose} aria-label="Back" className="-ml-1 inline-flex shrink-0 items-center gap-1 p-1 text-sm text-ink-500 hover:text-ink-800 sm:ml-0 sm:p-0"><ArrowLeft className="h-5 w-5 sm:h-4 sm:w-4" /><span className="hidden sm:inline">{c.number ? `Back to ${c.number}` : `Back to the ${monthName(c.month)} claim`}</span></button>
-            <h1 className="truncate text-xl font-semibold text-ink-900 sm:hidden">{saved ? 'Edit claim' : 'Add a claim'}</h1>
+            <h1 className="truncate text-xl font-semibold text-ink-900 sm:hidden">{ready && d.rides.length ? 'Your day is ready' : saved ? 'Edit claim' : 'Add a claim'}</h1>
           </span>
           <span className="flex shrink-0 items-center gap-2 sm:gap-4">
             {changed && <button type="button" disabled={busy} onClick={() => void undo()} aria-label="Undo changes" title="Undo changes" className="inline-flex items-center gap-1 rounded-full p-2 text-sm font-medium text-ink-600 ring-1 ring-ink-200 hover:underline sm:rounded-none sm:p-0 sm:ring-0"><RotateCcw className="h-4 w-4" /><span className="hidden sm:inline">Undo changes</span></button>}
             {c.status === 'draft' && <button type="button" disabled={busy} onClick={() => void discard()} aria-label="Discard draft" title="Discard draft" className="inline-flex items-center gap-1 rounded-full p-2 text-sm font-medium text-cyrixRed-700 ring-1 ring-cyrixRed-200 hover:underline sm:rounded-none sm:p-0 sm:ring-0"><Trash2 className="h-4 w-4" /><span className="hidden sm:inline">Discard draft</span></button>}
           </span>
         </div>
-        <h1 className="mt-2 hidden text-xl font-semibold text-ink-900 sm:block">{saved ? 'Edit claim' : 'Add a claim'}</h1>
+        <h1 className="mt-2 hidden text-xl font-semibold text-ink-900 sm:block">{ready && d.rides.length ? 'Your day is ready' : saved ? 'Edit claim' : 'Add a claim'}</h1>
       </div>
       <Budget title={`Left in ${monthLong(c.month)}`} lines={budget} />
       <div className="card">
@@ -1337,7 +1380,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
           )}
 
           {/* ---- other expenses ---- */}
-          <section>
+          <section id="other-expenses" className="scroll-mt-24">
             <h3 className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-ink-800"><ReceiptIndianRupee className="h-4 w-4 text-amber-600" /> Other expenses</h3>
             {d.expenses.length > 0 && (
               <div className="mb-2 space-y-4 pt-2">
@@ -1454,7 +1497,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
                 {blockers[0].text}{blockers.length > 1 ? ` · +${blockers.length - 1} more` : ''}
               </button>
             )}
-          <button type="button" className={`btn-primary h-11 shrink-0 whitespace-nowrap px-5 text-base ${blockers.length ? 'opacity-50' : ''}`} aria-disabled={blockers.length > 0} disabled={busy} onClick={() => void save()}>{busy && <Spinner className="h-4 w-4" />} Save claim</button>
+          <button type="button" className={`btn-primary h-11 shrink-0 whitespace-nowrap px-5 text-base ${blockers.length ? 'opacity-50' : ''}`} aria-disabled={blockers.length > 0} disabled={busy} onClick={() => void save()}>{busy && <Spinner className="h-4 w-4" />} {ready && d.rides.length ? 'Save my day' : 'Save claim'}</button>
         </div>
       {dating && (
         <Dialog title="Date" icon={<CalendarDays className="h-5 w-5 text-amber-600" />} onClose={() => setDating(false)}>

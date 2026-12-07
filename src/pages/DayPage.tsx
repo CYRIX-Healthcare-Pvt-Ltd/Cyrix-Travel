@@ -15,6 +15,9 @@ export default function DayPage() {
   const { data, isLoading, error } = useClaim(id)
   const day = (loc.state as { day?: Day; chosen?: boolean } | null)?.day
   const chosen = !!(loc.state as { chosen?: boolean } | null)?.chosen
+  // From End my day (te_0200): "Your day is ready", filled from the day's photos.
+  const readyAt = (loc.state as { ready?: string } | null)?.ready
+  const ready = !!readyAt
   /*
     The calendar's date counts once, when the form opens. Left in the history it came back on a reload over the date
     changed in the form (the user, 28 Oct: picked the 28th, changed it to the 27th, reloaded, the 28th again).
@@ -27,5 +30,5 @@ export default function DayPage() {
   if (error || !data) return <Alert kind="error">{(error as Error)?.message ?? 'That claim could not be opened.'}</Alert>
   // The saved copy when the day is already on the claim, so an edit starts from what is stored.
   const initial = data.days.find(x => x.id === day.id) ?? day
-  return <DayEditor data={data} initial={initial} chosen={chosen} onClose={() => nav(`/claim/${id}`, { replace: true })} />
+  return <DayEditor data={data} initial={initial} chosen={chosen} ready={ready} extras={readyAt === 'extras'} onClose={() => nav(`/claim/${id}`, { replace: true })} />
 }

@@ -23,7 +23,11 @@ export interface VisitPhoto {
   device_id?: string | null; device?: string | null
   /** The claim it stands on: its number, 'draft', or none (te_my_photos only). */
   on?: string | null
+  /** How he came and why, asked when it was taken (te_0200; te_my_photos only). */
+  answer?: PhotoAnswer | null
 }
+/** Asked at a visit photo and at End my day (te_0200; the user, 7 Dec: "A is good"): the ride that came there. */
+export interface PhotoAnswer { mode: import('./claims').ModeCode; purpose: string; fare?: number | null; tickets?: string[]; at?: string }
 
 const rpc = async <T,>(fn: string, args?: Record<string, unknown>) => {
   const { data, error } = await supabase.rpc(fn, args)
@@ -273,11 +277,13 @@ export async function deviceName() {
   return /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'Mac' : null
 }
 
-export interface Pending { id: string; blob: Blob; employee: string; fix: Fix; shot_at: string; place: string | null; for_day?: string | null }
+export interface Pending { id: string; blob: Blob; employee: string; fix: Fix; shot_at: string; place: string | null; for_day?: string | null; answer?: PhotoAnswer | null }
+/** Where a photo's file goes: known on the phone before it is sent, so an answer can follow a photo kept for a signal. */
+export const pathOf = (p: Pick<Pending, 'employee' | 'id'>) => `${p.employee}/${p.id}.jpg`
 
 /** Into the bucket, then recorded; a refusal from the database takes the picture back out. */
 export async function sendPhoto(p: Pending) {
-  const path = `${p.employee}/${p.id}.jpg`
+  const path = pathOf(p)
   const hash = await sha256(p.blob)
   const { error: up } = await supabase.storage.from('te-visits').upload(path, p.blob, { contentType: 'image/jpeg', upsert: false })
   if (up && !/exists|duplicate/i.test(up.message)) throw new Error(friendlyError(up))
@@ -293,7 +299,34 @@ export async function sendPhoto(p: Pending) {
     e.refused = true
     throw e
   }
+  // What was answered while it waited for a signal goes with it (te_0200).
+  if (p.answer) await supabase.rpc('te_photo_answer', { p_path: path, p_answer: p.answer })
 }
+
+/** The questions' lists (te_0200): the active purposes, those asking a ticket ID, and the person's call centre. */
+export interface AskSetup { purposes: string[]; tickets: string[]; project: string | null }
+export const useAskSetup = (on: boolean) => useQuery({ queryKey: ['te_ask_setup'], enabled: on, staleTime: 10 * 60_000, queryFn: () => rpc<AskSetup>('te_ask_setup') })
+/** A photo's answer: kept with it while it waits for a signal, else saved on it. */
+export async function answerPhoto(path: string, a: PhotoAnswer) {
+  const id = path.split('/').pop()!.replace(/\.jpg$/, '')
+  let waiting: Pending | undefined
+  try { waiting = await store<Pending | undefined>('readonly', s => s.get(id) as IDBRequest<Pending | undefined>) } catch { /* memory only */ }
+  waiting ??= memory.find(p => p.id === id)
+  if (waiting) {
+    const kept = { ...waiting, answer: a }
+    try { await store('readwrite', s => s.put(kept)) } catch { const i = memory.findIndex(p => p.id === id); if (i >= 0) memory[i] = kept }
+    return
+  }
+  await rpc('te_photo_answer', { p_path: path, p_answer: a })
+}
+/** The last answer given on this phone, by its day: "Same as last visit" before the list has it (te_0200). */
+const LAST_KEY = 'te.lastAnswer'
+export const keptLast = (day: string): PhotoAnswer | null => { try { const v = JSON.parse(localStorage.getItem(LAST_KEY) ?? 'null') as { day: string; a: PhotoAnswer } | null; return v?.day === day ? v.a : null } catch { return null } }
+export const keepLast = (day: string, a: PhotoAnswer) => { try { localStorage.setItem(LAST_KEY, JSON.stringify({ day, a })) } catch { /* this visit only */ } }
+/** The ride that ended the day (te_0200). */
+export const answerEnd = (day: string, a: PhotoAnswer) => rpc('te_day_end_answer', { p_day: day, p_answer: a })
+/** A day's answers for Fill rides from photos: each photo's by its id, and the end's. */
+export const dayAnswers = (day: string) => rpc<{ photos: Record<string, PhotoAnswer>; end: PhotoAnswer | null }>('te_day_answers', { p_day: day })
 
 export async function deletePhoto(id: string) {
   const path = await rpc<string>('te_photo_delete', { p_id: id })
