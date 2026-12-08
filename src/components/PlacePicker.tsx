@@ -102,7 +102,7 @@ export default function PlacePicker({ title, start, near, other, quick, photos, 
   const linkName = useRef<string | undefined>(undefined)
   const handPlaced = fromMap && !askName && !plain
   useBackCloses(onClose)
-  const photoUrls = usePhotoUrls((photos ?? []).map(p => p.path)).data ?? {}
+  const photoUrls = usePhotoUrls((photos ?? []).map(p => p.path), true).data ?? {}
   const [fromPhoto, setFromPhoto] = useState<string | null>(null)
   /*
     A visit photo of the day is the place where it was taken (the user, 30 Oct: "if i select dh aluva's image then it

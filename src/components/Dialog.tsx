@@ -76,14 +76,14 @@ export default function Dialog({
       >
         <div className="flex items-start justify-between gap-3">
           <h2 className="flex items-center gap-2.5 text-base font-semibold text-ink-900">{icon}{title}</h2>
-          <button
+          {cross && <button
             type="button"
             onClick={onClose}
             aria-label="Close"
             className="btn-press -mr-1 -mt-1 grid h-8 w-8 shrink-0 place-items-center rounded-full text-ink-500 hover:bg-ink-100 hover:text-ink-900"
           >
             <X className="h-5 w-5" />
-          </button>
+          </button>}
         </div>
         <div className={huge ? 'mt-4 flex min-h-0 flex-1 flex-col' : 'mt-4 space-y-3'}>{children}</div>
       </div>

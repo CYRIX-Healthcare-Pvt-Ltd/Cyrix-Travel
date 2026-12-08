@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Check, CheckCheck, Gauge, House, MapPin, Target, ReceiptIndianRupee, FileSpreadsheet, History, ReceiptText, Route, ShieldAlert, TriangleAlert, Wallet } from 'lucide-react'
 import ApproveAll from '@/components/ApproveAll'
 import { exportApprovals } from '@/lib/exportApprovals'
@@ -20,6 +20,10 @@ export default function ApprovalPerson() {
   const { id } = useParams()
   const ask = useAsk()
   const go = useNavigate()
+  // From Finance (te_0197): its claims open with the way back to this page and on to Finance.
+  const here = useLocation()
+  const fin = (here.state as { from?: string } | null)?.from === 'finance'
+  const openClaim = (claim: string) => go(`/claim/${claim}`, fin ? { state: { from: 'finance', person: here.pathname + here.search, name: 'Back' } } : undefined)
   const { data, isLoading } = useInbox()
   // The tab the person was opened from in Approvals.
   const asked = useSearchParams()[0].get('tab')
@@ -122,7 +126,10 @@ export default function ApprovalPerson() {
 
   return (
     <div className="space-y-4">
-      <Link to="/approvals" state={{ tab }} className="inline-flex items-center gap-1.5 text-sm text-ink-600 hover:text-ink-900"><ArrowLeft className="h-4 w-4" /> Approvals</Link>
+      {/* Opened from Finance, back goes to Finance (the user, 7 Dec). */}
+      {fin
+        ? <Link to="/finance" className="inline-flex items-center gap-1.5 text-sm text-ink-600 hover:text-ink-900"><ArrowLeft className="h-4 w-4" /> Finance</Link>
+        : <Link to="/approvals" state={{ tab }} className="inline-flex items-center gap-1.5 text-sm text-ink-600 hover:text-ink-900"><ArrowLeft className="h-4 w-4" /> Approvals</Link>}
       {!who ? <div className="card p-6 text-center text-sm text-ink-500">Nothing here now.</div> : <>
         <div className="card flex flex-wrap items-center gap-3 px-4 py-3">
           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-teal-100 text-sm font-semibold text-teal-800">{initialsOf(who.name)}</span>
@@ -216,7 +223,7 @@ export default function ApprovalPerson() {
               const tags = (away?.[c.id] || (tab === 'waiting' && found.length > 0)) as boolean
               return (
                 <div key={c.id} role="link" tabIndex={0} className="card cursor-pointer p-3"
-                  onClick={() => go(`/claim/${c.id}`)} onKeyDown={e => { if (e.key === 'Enter') go(`/claim/${c.id}`) }}>
+                  onClick={() => openClaim(c.id)} onKeyDown={e => { if (e.key === 'Enter') openClaim(c.id) }}>
                   <div className="flex items-baseline justify-between gap-2">
                     <span className="min-w-0 truncate"><b className="font-semibold text-ink-900">{c.number}</b> <span className="text-xs text-ink-500">{claimName(c.month, c.part)}</span></span>
                     <b className="shrink-0 font-semibold tabular-nums text-ink-900">{money(c.total)}</b>
@@ -265,7 +272,7 @@ export default function ApprovalPerson() {
                   const other = Number(c.other ?? 0) + Number(c.hotel ?? 0)
                   return (
                     <tr key={c.id} role="link" tabIndex={0} className="cursor-pointer whitespace-nowrap transition-colors hover:bg-ink-50"
-                      onClick={() => go(`/claim/${c.id}`)} onKeyDown={e => { if (e.key === 'Enter') go(`/claim/${c.id}`) }}>
+                      onClick={() => openClaim(c.id)} onKeyDown={e => { if (e.key === 'Enter') openClaim(c.id) }}>
                       <td className="px-3 py-2.5"><b className="font-semibold text-ink-900">{c.number}</b> <span className="text-xs text-ink-500">{claimName(c.month, c.part)}</span></td>
                       <td className="px-3 py-2.5 text-ink-700">{dayRange(c.first_day, c.last_day)}</td>
                       <td className="px-3 py-2.5 text-right tabular-nums text-ink-700">{c.km > 0 ? km(c.km) : '—'}</td>

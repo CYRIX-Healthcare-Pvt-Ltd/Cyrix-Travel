@@ -27,6 +27,8 @@ interface AuthState {
   isAdmin: boolean
   /** The Travel Desk: the last check, advances and payment. */
   isDesk: boolean
+  /** Travel Finance (te_0197): the whole company's money, view only. */
+  isFinance: boolean
   /** May open the module: given it in SW Admin. */
   hasAccess: boolean
   loading: boolean
@@ -123,7 +125,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [qc])
 
   return (
-    <AuthContext.Provider value={{ session, employee, isSwAdmin, isAdmin: isSwAdmin || roles.includes('acc_admin'), isDesk: roles.includes('travel_desk'), hasAccess, loading, signOut }}>
+    <AuthContext.Provider value={{ session, employee, isSwAdmin, isAdmin: isSwAdmin || roles.includes('acc_admin'), isDesk: roles.includes('travel_desk'), isFinance: roles.includes('travel_finance'), hasAccess, loading, signOut }}>
       {children}
     </AuthContext.Provider>
   )

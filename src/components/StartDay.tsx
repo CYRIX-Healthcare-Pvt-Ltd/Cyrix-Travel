@@ -9,6 +9,12 @@ import { supabase, friendlyError } from '@/lib/supabase'
 import FixAccess from '@/components/FixAccess'
 import { onlyApproximate, placeName, PRECISE_HELP, whereAmI, type Fix } from '@/lib/geo'
 import { endPreview, endingNextMorning, latePreview, openPreview, shortDay, startName, useMyDay, type DayStart } from '@/lib/dayStart'
+import { useNavigate } from 'react-router-dom'
+import AskVisit from '@/components/AskVisit'
+import { useAuth } from '@/contexts/AuthContext'
+import { isTestLogin } from '@/lib/routeShots'
+import { answerEnd, keepLast, keptLast } from '@/lib/visits'
+import { testHome, testPlacesOn } from '@/lib/testPlaces'
 
 /*
   Start my day (te_0104; the user, 3 Nov: "instead of take visit photo, make it as start my day, so save that location
@@ -40,11 +46,14 @@ const findMe = () => whereAmI().catch(e => { if (startPreview || endPreview || l
 
 /** Saves the spot as the day's start (te_0104) or end (te_0109), and says it. */
 async function saveStart(fix: Fix, place: string | null, end: boolean): Promise<DayStart> {
+  let day = new Date().toLocaleDateString('en-CA')
   if (!(startPreview || endPreview || latePreview || openPreview)) {
-    const { error } = await supabase.rpc(end ? 'te_end_day' : 'te_start_day', { p_lat: fix.lat, p_lng: fix.lng, p_accuracy: fix.accuracy, p_place: place })
+    const { data, error } = await supabase.rpc(end ? 'te_end_day' : 'te_start_day', { p_lat: fix.lat, p_lng: fix.lng, p_accuracy: fix.accuracy, p_place: place })
     if (error) throw new Error(friendlyError(error))
+    // The day it ended, as ours says: the day before after midnight (te_0108, te_0150).
+    if (end && typeof data === 'string') day = data
   }
-  return { day: new Date().toLocaleDateString('en-CA'), at: new Date().toISOString(), lat: fix.lat, lng: fix.lng, place, home_m: null }
+  return { day, at: new Date().toISOString(), lat: fix.lat, lng: fix.lng, place, home_m: null }
 }
 
 /*
@@ -57,6 +66,7 @@ async function saveStart(fix: Fix, place: string | null, end: boolean): Promise<
 export function StartConfirm({ onStarted, onClose, end = false, day, restart = false }: { onStarted?: (s: DayStart) => void; onClose: () => void; end?: boolean; day?: string | null; restart?: boolean }) {
   const [why, setWhy] = useState('')
   const qc = useQueryClient()
+  const { employee } = useAuth()
   const box = useRef<HTMLDivElement>(null)
   const mapRef = useRef<import('leaflet').Map | null>(null)
   const [fix, setFix] = useState<Fix | null>(null)
@@ -73,7 +83,7 @@ export function StartConfirm({ onStarted, onClose, end = false, day, restart = f
   useEffect(() => {
     let alive = true
     setFix(null); setPlace(null); setErr(null)
-    findMe().then(async f => {
+    ;(testPlacesOn(employee?.ecode) ? Promise.resolve(testHome) : findMe()).then(async f => {
       if (!alive) return
       setFix(f)
       const n = await placeName(f)
@@ -189,7 +199,7 @@ export function RestartDayButton() {
 }
 
 /** The drawn picture a day's start carries among the photos: sunrise over a road leaving home. */
-export function EndDayButton({ day }: { day?: string | null }) {
+export function EndDayButton({ day, onEnded }: { day?: string | null; onEnded?: (s: DayStart) => void }) {
   const [open, setOpen] = useState(false)
   const ask = useAsk()
   // An earlier day ended: said, and today's Start my day is next (the user, 12 Nov).
@@ -203,9 +213,63 @@ export function EndDayButton({ day }: { day?: string | null }) {
       <button type="button" data-end-day className="h-12 w-full rounded-xl border border-orange-300 bg-orange-50 px-4 text-base font-semibold text-orange-800 hover:bg-orange-100 sm:w-auto sm:px-6" onClick={() => setOpen(true)}>
         <span className="inline-flex items-center justify-center gap-2 whitespace-nowrap"><Sunset className="h-5 w-5" /> {day ? `End ${shortDay(day)}` : 'End my day'}</span>
       </button>
-      {open && <StartConfirm end day={day} onStarted={said} onClose={() => setOpen(false)} />}
+      {open && <StartConfirm end day={day} onStarted={s => (onEnded ? onEnded(s) : said())} onClose={() => setOpen(false)} />}
     </>
   )
+}
+
+/*
+  After End my day (te_0200; the user, 7 Dec: "and on end of day what will happen?"; test logins first): how he went home,
+  or to where the day ended, then the day opens on its claim already filled: "Your day is ready". Kept by the page, as
+  the End button itself goes once the day has ended.
+*/
+export function useDayReady() {
+  const nav = useNavigate()
+  const ask = useAsk()
+  const { employee } = useAuth()
+  // The ride-home question and the ready day: everybody from 8 Dec (the user, 7 Dec).
+  const on = isTestLogin(employee?.ecode) || new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10) >= '2026-12-08'
+  const [asking, setAsking] = useState<{ day: string; home: boolean; title: string } | null>(null)
+  const saidEnded = (d: string) => {
+    const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10)
+    if (d < today) void ask.alert(`${shortDay(d)} ended`, `Start my day for ${shortDay(today)}`, 'success')
+  }
+  const openReady = async (d: string, extras = false) => {
+    try {
+      const { data: list } = await supabase.rpc('te_my_claimed_days')
+      const hit = ((list ?? []) as Array<{ day: string; claim: string; draft: boolean }>).find(x => x.day === d)
+      // Already sent: nothing to fill.
+      if (hit && !hit.draft) { saidEnded(d); return }
+      let id = hit?.claim
+      if (!id) {
+        const { data: made, error } = await supabase.rpc('te_open_month', { p_month: d.slice(0, 8) + '01', p_day: d })
+        if (error) throw new Error(friendlyError(error))
+        id = made as string
+      }
+      nav(`/claim/${id}?add=${d}&ready=${extras ? 'extras' : '1'}`)
+    } catch (e) { void ask.alert('Your day could not open', (e as Error).message, 'warn') }
+  }
+  const ended = async (s: DayStart) => {
+    if (!s.day) return
+    // Ended the next morning: the last ride is the end, nothing to ask.
+    if (endingNextMorning(s.day)) { void openReady(s.day); return }
+    const { data } = await supabase.rpc('te_my_ends', { p_from: s.day, p_to: s.day })
+    const e = ((data ?? []) as DayStart[])[0]
+    const home = !!e && startName(e) === 'Home'
+    setAsking({ day: s.day, home, title: home ? 'Ride home' : (s.place ?? '').split(',')[0].trim() || 'Day ended' })
+  }
+  const popup = asking && (
+    <AskVisit title={asking.title} home={asking.home} day={asking.day} last={keptLast(asking.day)} ticketLook={on}
+      onSave={async a => {
+        await answerEnd(asking.day, a)
+        keepLast(asking.day, a)
+        const d = asking.day; setAsking(null)
+        // Then the day's other costs (the user, 7 Dec): Yes opens the day at Other expenses.
+        const more = await ask.confirm({ title: 'Any other expenses today?', body: 'Toll, courier, room, food', yes: 'Yes', no: 'No' })
+        void openReady(d, more)
+      }} />
+  )
+  return { on, ended: (s: DayStart) => void ended(s), popup }
 }
 
 /** The drawn picture of a day's start, or with `end` its end: the sun going down over the road home. */

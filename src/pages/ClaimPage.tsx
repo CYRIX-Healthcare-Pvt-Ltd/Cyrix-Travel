@@ -53,7 +53,8 @@ export default function ClaimPage() {
   // Deleting any claim is SW Admin's alone (te_0028; the user, 18 Oct: "only for swadmin").
   const { isSwAdmin } = useAuth()
   const ask = useAsk()
-  const openDay = (d: Day, replace = false, chosen = false) => nav(`/claim/${id}/day`, { state: { day: d, chosen }, replace })
+  // ready: from End my day, the day filled from its photos (te_0200).
+  const openDay = (d: Day, replace = false, chosen = false, ready?: string) => nav(`/claim/${id}/day`, { state: { day: d, chosen, ...(ready ? { ready } : {}) }, replace })
   const [map, setMap] = useState<{ days: Day[]; title: string; focus?: string } | null>(null)
   const [note, setNote] = useState('')
   // The decision panel says its own result, where the button was pressed (the user, 17 Oct).
@@ -117,8 +118,8 @@ export default function ClaimPage() {
   // Arriving from "Add a day" with its date: open that day once.
   const want = search.get('add')
   if (want && data) {
-    const have = data.days.find(d => d.day === want)
-    window.setTimeout(() => { setSearch({}, { replace: true }); openDay(have ?? blankDay(want), false, true) }, 0)
+    const have = data.days.find(d => d.day === want), ready = search.get('ready')
+    window.setTimeout(() => { setSearch({}, { replace: true }); openDay(have ?? blankDay(want), !!ready, true, ready ?? undefined) }, 0)
   }
   if (isLoading) return <PageLoader />
   if (error || !data) return <Alert kind="error">{(error as Error)?.message ?? 'That claim could not be opened.'}</Alert>
@@ -250,7 +251,14 @@ export default function ClaimPage() {
   const checkTitle = c.status === 'with_desk' ? 'Travel Desk check' : c.status === 'with_coordinator' ? 'Coordinator check' : 'Manager check'
   return (
     <div className={`space-y-4 ${c.can_decide ? 'pb-20 lg:pb-16' : ''}`}>
-      <Link to={c.mine ? '/claims' : '/approvals'} className="inline-flex items-center gap-1 text-sm text-ink-500 hover:text-ink-800"><ArrowLeft className="h-4 w-4" /> {c.mine ? 'My claims' : 'Approvals'}</Link>
+      {/* Opened from Finance, back goes there, or to the person's page it came through (the user, 7 Dec). */}
+      {(() => {
+        const from = (window.history.state?.usr ?? null) as { from?: string; person?: string; name?: string } | null
+        const fin = !c.mine && from?.from === 'finance'
+        const to = fin ? from!.person ?? '/finance' : c.mine ? '/claims' : '/approvals'
+        const label = fin ? (from!.person ? from!.name ?? 'Back' : 'Finance') : c.mine ? 'My claims' : 'Approvals'
+        return <Link to={to} state={fin ? { from: 'finance' } : undefined} className="inline-flex items-center gap-1 text-sm text-ink-500 hover:text-ink-800"><ArrowLeft className="h-4 w-4" /> {label}</Link>
+      })()}
 
       {/* ---- header, a stripe and a wash of its status's colour (the user, 19 Oct: "emphasis colour for this container") ---- */}
       <div className={`card ${c.mine ? `${c.status === 'with_manager' ? 'px-4 py-3' : 'flex items-center justify-between gap-3 px-4 py-3'}` : 'p-4'}`} style={{ borderLeft: `4px solid ${HEAD[c.status] ?? HEAD.draft}`, background: `linear-gradient(90deg, ${HEAD[c.status] ?? HEAD.draft}1F, transparent 70%)` }}>

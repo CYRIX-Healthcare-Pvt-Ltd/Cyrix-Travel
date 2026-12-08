@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import VisitCamera from '@/components/VisitCamera'
 import VisitThumb from '@/components/VisitThumb'
-import { clock, lastGoing, lateBy, matchPhotos, metres, needsPhoto, photoNear, photoOrder, endOf } from '@/lib/visits'
+import { clock, dayAnswers, lastGoing, lateBy, matchPhotos, metres, needsPhoto, photoNear, photoOrder, endOf, type PhotoAnswer } from '@/lib/visits'
 import { homeLimit, endedNextMorning, shortDay, startName, stayMinutes, stayText, useMyDay } from '@/lib/dayStart'
 import { photosPreview, previewPhotos } from '@/lib/previewPhotos'
 import { StartConfirm } from '@/components/StartDay'
@@ -32,7 +32,7 @@ import {
   autoAfterBike, autoOver, DA_KINDS, DA_LOOKS, daKindsFor, isAurum, expenseIcon, expenseKinds, expenseRole, expenseTone, purposeLook, kmWay, autoDa, districtOf, MODES, daFor, hotelLimit, isBreakdown, km, kmCanReach, kmChanged, kmRange, money, monthName, needsBill, newId,
   rpc, kmOutFromHome, areaOf, billMatches, billRead, companyOf, dayTotal, distanceKm, lookupPlace, outOfPolicy, rideAmount, roadKm, visitedPlaces, type ClaimData, type ReturnLeg, type Day, type DaKind, type ModeCode, type MoreTicket, type Place, type Ride, shortExtra, roadBand, mapBand, dayExtra, roadWhyPct, setRoadRules, walkFor } from '@/lib/claims'
 import { depOn, sameState } from '@/lib/deputation'
-import { dutyOn } from '@/lib/duty'
+import { dutyNear, dutyOn } from '@/lib/duty'
 
 /*
   One day of the claim (the user, 17 Oct: day cards): when, why, the rides with their places picked
@@ -70,7 +70,8 @@ function BillHint({ value, read }: { value: number | null | undefined; read: num
 /*
   What is typed is kept in this browser until it is saved, so going back and coming again finds it as
   it was (the user, 21 Oct: "when I go back and click edit, purpose, project, all are gone, need to save
-  then back"). One copy for a day already on the claim, one for a day not saved yet.
+  then back"). One copy for a day already on the claim, and one for each date not saved yet (the user, 7 Dec: E1837's
+  4th and 7th, neither saved, were one copy in his draft, so clearing the 7th took the 4th with it).
 */
 type Kept = { day: Day; hdr: { project: string; base: string; mobile: string } }
 const keptKey = (claim: string, day: string | null) => `te-form:${claim}:${day ?? 'new'}`
@@ -80,11 +81,28 @@ function readKept(key: string): Kept | null {
 function writeKept(key: string, k: Kept | null) {
   try { if (k) localStorage.setItem(key, JSON.stringify(k)); else localStorage.removeItem(key) } catch { /* a private window keeps nothing */ }
 }
+/** A date not saved yet: its own copy, or the draft's one copy from before 7 Dec when it is that date's (moved to it). */
+function keptNew(claim: string, day: string): Kept | null {
+  const own = readKept(keptKey(claim, `new:${day}`))
+  if (own) return own
+  const old = readKept(keptKey(claim, null))
+  if (!old || old.day.day !== day) return null
+  writeKept(keptKey(claim, `new:${day}`), old); writeKept(keptKey(claim, null), null)
+  return old
+}
+/** Every copy kept for a claim, when its draft is discarded. */
+function dropKept(claim: string) {
+  try { for (const k of Object.keys(localStorage)) if (k.startsWith(`te-form:${claim}:`)) localStorage.removeItem(k) } catch { /* nothing kept */ }
+}
 
-export default function DayEditor({ data, initial: raw, chosen = false, onClose }: {
+export default function DayEditor({ data, initial: raw, chosen = false, ready = false, extras = false, onClose }: {
   data: ClaimData; initial: Day
   /** Opened on a date picked from the calendar: a kept new day takes that date. */
   chosen?: boolean
+  /** From End my day (te_0200): "Your day is ready", its rides filled from the day's photos as it opens. */
+  ready?: boolean
+  /** "Any other expenses today?" Yes (te_0200): opened at Other expenses. */
+  extras?: boolean
   onClose: () => void
 }) {
   const qc = useQueryClient()
@@ -92,9 +110,9 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
   const { employee } = useAuth()
   const ask = useAsk()
   const saved = data.days.some(x => x.id === initial.id)
-  const key = keptKey(data.claim.id, saved ? initial.id : null)
+  const key = keptKey(data.claim.id, saved ? initial.id : `new:${initial.day}`)
   const header = { project: data.claim.project ?? '', base: data.claim.base_location ?? '', mobile: data.claim.mobile ?? '' }
-  const [kept] = useState(() => readKept(key))
+  const [kept] = useState(() => (saved ? readKept(key) : keptNew(data.claim.id, initial.day)))
   const start: Day = kept ? { ...kept.day, ...(chosen && !saved ? { day: initial.day } : {}) } : initial
   const [d, setD] = useState<Day>(start)
   const [picking, setPicking] = useState<{ ride: string; end: 'from' | 'to' } | null>(null)
@@ -183,7 +201,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
       if (paths.length) await supabase.storage.from('te-bills').remove(paths)
       const { error: de } = await supabase.rpc('te_delete_claim', { p_claim: c.id })
       if (de) throw de
-      writeKept(key, null); writeKept(keptKey(c.id, null), null)
+      dropKept(c.id)
       void qc.invalidateQueries({ queryKey: ['te_my_claims'] }); void qc.invalidateQueries({ queryKey: ['te_summary'] })
       nav('/claims', { replace: true })
     } catch (e) { setErr(friendlyError(e as never)) } finally { setBusy(false) }
@@ -331,7 +349,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
   }, [data.routes, d.rides]) // eslint-disable-line react-hooks/exhaustive-deps
   // Another way of measuring (road, rail, air): the old km goes at once, so a bike never shows the track's km while the road's is fetched.
   const setMode = (id: string, mode: Ride['mode']) =>
-    setD(x => ({ ...x, rides: x.rides.map(r => (r.id !== id ? r : { ...r, mode, ...(kmWay(mode) !== kmWay(r.mode) ? { map_km: null } : {}) })) }))
+    setD(x => ({ ...x, rides: x.rides.map(r => (r.id !== id ? r : { ...r, mode, mode_unset: false, ...(kmWay(mode) !== kmWay(r.mode) ? { map_km: null } : {}) })) }))
   const refresh = () => { void qc.invalidateQueries({ queryKey: ['te_claim', c.id] }); void qc.invalidateQueries({ queryKey: ['te_with_check', c.id] }) }
   const withCheck = useWithCheck(c.id)
   const firstDay = c.month.slice(0, 8) + '01'
@@ -389,6 +407,12 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
   const dayEnd = data.day_ends?.find(s => s.day === d.day) ?? null
   // Ended the next morning (te_0150): the last ride is the day's end; how far the phone was is only an observation.
   const endPlace: Place | null = dayEnd && !endedNextMorning(dayEnd) ? (startName(dayEnd) === 'Home' && home ? home : { name: startName(dayEnd), lat: dayEnd.lat, lng: dayEnd.lng }) : null
+  // The duty's DA only when the day was near its place (te_0201): a ride, a photo, the start or the end.
+  const dutyHere = dutyNear(duty, [
+    ...d.rides.flatMap(r => [r.from_lat != null ? { lat: r.from_lat, lng: r.from_lng! } : null, r.to_lat != null ? { lat: r.to_lat, lng: r.to_lng! } : null]),
+    ...dayPhotos.map(p => ({ lat: p.lat, lng: p.lng })),
+    dayStart ? { lat: dayStart.lat, lng: dayStart.lng } : null, dayEnd ? { lat: dayEnd.lat, lng: dayEnd.lng } : null,
+  ])
   const lastRide = d.rides[d.rides.length - 1]
   const endRideId = endPlace && lastRide?.to_lat != null && lastRide.to_name === endPlace.name && distanceKm(endPlace, { lat: lastRide.to_lat, lng: lastRide.to_lng! }) <= 0.05 ? lastRide.id : null
   useEffect(() => {
@@ -398,6 +422,91 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
     void placed(r.id, 'from', startPlace)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [firstId, startPlace?.name, startPlace?.lat, startPlace?.lng])
+
+  /*
+    Fill rides from photos (the user, 7 Dec: "can we do automatic fill if visit photo is already taken?"; test logins
+    first): on a day with no rides yet, one press makes every ride — Start my day, each visit photo in the order taken,
+    End my day — with From and To filled and the road's km. Mode and purpose are left to choose on each ride ("mode and
+    purpose should be select, not default"); Save waits for them. Two photos in a row within the photo distance are one
+    stop. A place with no photo goes in with Add a stop between two rides.
+  */
+  // For everybody since 7 Dec (the user: "make it live for everyone").
+  const fillOn = !!setup?.on
+  const [filling, setFilling] = useState(false)
+  const stopsFromPhotos = () => {
+    const stops: Array<{ lat: number; lng: number; place: string | null; ids: string[] }> = []
+    for (const p of dayPhotos) {
+      const last = stops[stops.length - 1]
+      if (last && distanceKm(last, p) * 1000 <= (setup?.near_m ?? 300)) { last.ids.push(p.id); continue }
+      stops.push({ lat: p.lat, lng: p.lng, place: p.place, ids: [p.id] })
+    }
+    return stops
+  }
+  /*
+    What was answered at each photo and at End my day (te_0200): the ride's mode, purpose, fare and tickets. A ride with
+    no answer is left to choose, as before.
+  */
+  const fromAnswer = (a: PhotoAnswer | null | undefined): Partial<Ride> => a && MODES[a.mode] ? {
+    mode: a.mode, mode_unset: false, purpose: data.purposes.includes(a.purpose) ? a.purpose : null,
+    ...(MODES[a.mode].perKm ? {} : { fare: a.fare ?? (a.mode === 'walk' || a.mode === 'with' ? 0 : null) }),
+    ...(a.tickets?.length ? { ticket_no: a.tickets[0], more: a.tickets.slice(1).map(t => ({ id: newId(), ticket_no: t, asset_no: '', service_report: '' })) } : {}),
+  } : { mode_unset: true }
+  const fillRides = async () => {
+    setFilling(true)
+    try {
+      const said = d.day ? await dayAnswers(d.day).catch(() => null) : null
+      const stops = await Promise.all(stopsFromPhotos().map(async p => {
+        const known = await rpc<string | null>('te_place_at', { p_lat: p.lat, p_lng: p.lng }).catch(() => null)
+        return { place: { name: known ?? ((p.place ?? '').split(',')[0].trim() || 'Visit photo'), lat: p.lat, lng: p.lng } as Place, named: !known,
+          answer: p.ids.map(id => said?.photos[id]).find(Boolean) ?? null }
+      }))
+      const first = startPlace ?? stops.shift()?.place ?? null
+      if (!first) return
+      const lastStop = stops[stops.length - 1]
+      if (lastStop && endPlace && distanceKm(lastStop.place, endPlace) <= 0.05) lastStop.answer ??= said?.end ?? null
+      const ends = [...stops, ...(endPlace && (!stops.length || distanceKm(stops[stops.length - 1].place, endPlace) > 0.05) ? [{ place: endPlace, named: false, answer: said?.end ?? null }] : [])]
+      const project = carry().project
+      let from = first
+      const rides: Ride[] = ends.map(e => {
+        const r: Ride = { ...blankRide(from, { purpose: null, project }), to_name: e.place.name, to_lat: e.place.lat, to_lng: e.place.lng, to_named: e.named, ...fromAnswer(e.answer) }
+        from = e.place
+        return r
+      })
+      set({ rides })
+      await Promise.all(rides.map(async r => {
+        const road = await roadKm({ name: '', lat: r.from_lat!, lng: r.from_lng! }, { name: '', lat: r.to_lat!, lng: r.to_lng! }, r.mode)
+        setRide(r.id, { map_km: road?.km ?? null })
+      }))
+    } finally { setFilling(false) }
+  }
+  // Your day is ready (te_0200): filled once as it opens, when it has no rides yet and its home is known.
+  // Also a day not saved yet whose photos were all answered at the spot (the user, 8 Dec: "8th i entered details, but on clicking 8th it is not auto filling").
+  const autoFilled = useRef(false)
+  useEffect(() => {
+    if (autoFilled.current || !fillOn || !homeReady || d.rides.length || (!dayPhotos.length && !(startPlace && endPlace))) return
+    if (ready) {
+      autoFilled.current = true
+      void fillRides().then(() => { if (extras) window.setTimeout(() => document.getElementById('other-expenses')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 400) })
+      return
+    }
+    if (saved || !dayPhotos.length || !d.day) return
+    autoFilled.current = true
+    void dayAnswers(d.day).then(said => { if (said && dayPhotos.every(p => !!said.photos[p.id])) void fillRides() }).catch(() => undefined)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, fillOn, homeReady, d.rides.length, dayPhotos.length])
+  // A day already filled opens at Other expenses straight away.
+  useEffect(() => {
+    if (extras && initial.rides.length) window.setTimeout(() => document.getElementById('other-expenses')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 600)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const stopFor = useRef<{ ride: string; next: string } | null>(null)
+  const addStop = (i: number) => {
+    const nx = d.rides[i]
+    const from = nx.from_lat != null ? { name: nx.from_name!, lat: nx.from_lat, lng: nx.from_lng! } : null
+    const nr: Ride = { ...blankRide(from, { purpose: null, project: nx.project ?? carry().project }), mode_unset: true }
+    stopFor.current = { ride: nr.id, next: nx.id }
+    set({ rides: [...d.rides.slice(0, i), nr, ...d.rides.slice(i)] })
+    setPicking({ ride: nr.id, end: 'to' })
+  }
 
   // The hotel of the night, found from its voucher: one tap for the ride to it, or from it (the user, 21 Oct).
   const [stayAt, setStayAt] = useState<(Place & { label: string }) | null>(null)
@@ -445,7 +554,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
   }, [d.rides, stops])
   const stay = !!(d.hotel || d.room_by)
   const stopsKey = stops.map(p => `${p.lat.toFixed(3)},${p.lng.toFixed(3)}`).join('|') + (stay ? '|stay' : '')
-  const depKey = (dep ? `|dep:${dep.state}:${dep.from_day}:${dep.to_day}` : '') + (duty ? `|duty:${duty.from_day}:${duty.to_day}` : '')
+  const depKey = (dep ? `|dep:${dep.state}:${dep.from_day}:${dep.to_day}` : '') + (dutyHere && duty ? `|duty:${duty.from_day}:${duty.to_day}` : '')
   const applied = useRef(saved || kept ? stopsKey + depKey : '')
   useEffect(() => {
     if (!stops.length || !homeReady) return
@@ -461,7 +570,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
         }
         if (!outside) k = 'deputation'
       }
-      if (duty) { k = 'duty'; outside = null }
+      if (dutyHere) { k = 'duty'; outside = null }
       // Aurum: local is within 100 km of base and has no allowance; past it, outstation at actual (the person may
       // choose per diem instead).
       // By road from home since 20 Nov (te_0168): the rides' km out; a day not starting from home keeps the straight line.
@@ -476,9 +585,9 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
   }, [stopsKey, homeReady, depKey])
   // A new day inside a deputation with no rides yet is a day at the site; a day moved out of it loses that DA.
   useEffect(() => {
-    if (duty && !saved && !kept && !stops.length && d.da_kind === 'none') set({ da_kind: 'duty' })
+    if (dutyHere && !saved && !kept && !stops.length && d.da_kind === 'none') set({ da_kind: 'duty' })
     else if (dep && !saved && !kept && !stops.length && d.da_kind === 'none') set({ da_kind: 'deputation' })
-    if (!duty && d.da_kind === 'duty') set({ da_kind: auto && auto !== 'duty' ? auto : 'none' })
+    if (!dutyHere && d.da_kind === 'duty') set({ da_kind: auto && auto !== 'duty' ? auto : 'none' })
     if (!dep && d.da_kind === 'deputation') { set({ da_kind: auto && auto !== 'deputation' ? auto : 'none' }); setOff(null) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [depKey])
@@ -531,6 +640,15 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
     // The km box holding the old road's km takes the new road's.
     if (r.map_km != null && r.claimed_km === r.map_km) autoKm.current.set(r.id, (autoKm.current.get(r.id) ?? new Set<number>()).add(r.map_km))
     if (end === 'to') void chainNext(rideId, { lat: r.to_lat, lng: r.to_lng }, p)
+    // A stop added between two rides: the ride after it now starts where the stop is (the user, 7 Dec).
+    if (end === 'to' && stopFor.current?.ride === rideId) {
+      const nx = latest.current.rides.find(x => x.id === stopFor.current!.next)
+      stopFor.current = null
+      if (nx) {
+        setRide(nx.id, { from_name: p.name, from_lat: p.lat, from_lng: p.lng, map_km: null })
+        if (nx.to_lat != null) void roadKm(p, { name: '', lat: nx.to_lat, lng: nx.to_lng! }, nx.mode).then(road => setRide(nx.id, { map_km: road?.km ?? null }))
+      }
+    }
     // A ride to home is for Home, one to the work location for Office (the user, 30 Oct); another can still be chosen.
     const goal = end !== 'to' ? undefined
       : near(home, p.lat, p.lng) ? data.purposes.find(x => /home/i.test(x))
@@ -690,6 +808,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
   if (outKm != null && outKm < 100 && String(d.da_kind ?? '').startsWith('aurum')) blockers.push({ text: `Only ${Math.round(outKm)} km from home by road: local travel, choose None`, to: 'day-da' })
   for (const [i, r] of d.rides.entries()) {
     const n = `ride ${i + 1}`, to = 'ride-' + r.id, m = MODES[r.mode]
+    if (r.mode_unset) { blockers.push({ text: `Choose the mode of ${n}`, to }); if (!r.purpose) blockers.push({ text: `Choose the purpose of ${n}`, to }); continue }
     if (r.from_lat == null || r.to_lat == null) blockers.push({ text: `Pick the from and to of ${n} on the map`, to })
     const stays = r.from_lat != null && r.to_lat != null && distanceKm({ lat: r.from_lat, lng: r.from_lng! }, { lat: r.to_lat, lng: r.to_lng! }) < 0.15
     if (stays) blockers.push({ text: `${n[0].toUpperCase() + n.slice(1)} starts and ends at ${(r.to_name ?? '').split(',')[0]}: change its To`, to })
@@ -830,14 +949,14 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
           {/* Phones: icons only, title in the same row (the user, 2 Dec). */}
           <span className="flex min-w-0 items-center gap-2">
             <button type="button" onClick={onClose} aria-label="Back" className="-ml-1 inline-flex shrink-0 items-center gap-1 p-1 text-sm text-ink-500 hover:text-ink-800 sm:ml-0 sm:p-0"><ArrowLeft className="h-5 w-5 sm:h-4 sm:w-4" /><span className="hidden sm:inline">{c.number ? `Back to ${c.number}` : `Back to the ${monthName(c.month)} claim`}</span></button>
-            <h1 className="truncate text-xl font-semibold text-ink-900 sm:hidden">{saved ? 'Edit claim' : 'Add a claim'}</h1>
+            <h1 className="truncate text-xl font-semibold text-ink-900 sm:hidden">{ready && d.rides.length ? 'Your day is ready' : saved ? 'Edit claim' : 'Add a claim'}</h1>
           </span>
           <span className="flex shrink-0 items-center gap-2 sm:gap-4">
             {changed && <button type="button" disabled={busy} onClick={() => void undo()} aria-label="Undo changes" title="Undo changes" className="inline-flex items-center gap-1 rounded-full p-2 text-sm font-medium text-ink-600 ring-1 ring-ink-200 hover:underline sm:rounded-none sm:p-0 sm:ring-0"><RotateCcw className="h-4 w-4" /><span className="hidden sm:inline">Undo changes</span></button>}
             {c.status === 'draft' && <button type="button" disabled={busy} onClick={() => void discard()} aria-label="Discard draft" title="Discard draft" className="inline-flex items-center gap-1 rounded-full p-2 text-sm font-medium text-cyrixRed-700 ring-1 ring-cyrixRed-200 hover:underline sm:rounded-none sm:p-0 sm:ring-0"><Trash2 className="h-4 w-4" /><span className="hidden sm:inline">Discard draft</span></button>}
           </span>
         </div>
-        <h1 className="mt-2 hidden text-xl font-semibold text-ink-900 sm:block">{saved ? 'Edit claim' : 'Add a claim'}</h1>
+        <h1 className="mt-2 hidden text-xl font-semibold text-ink-900 sm:block">{ready && d.rides.length ? 'Your day is ready' : saved ? 'Edit claim' : 'Add a claim'}</h1>
       </div>
       <Budget title={`Left in ${monthLong(c.month)}`} lines={budget} />
       <div className="card">
@@ -923,6 +1042,13 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
                   // "Ride 1" and the bin sit on the card's top border, so the places get the full width (the user, 18 Nov: B).
                   <div key={r.id} id={'ride-' + r.id} className={`relative scroll-mt-32 rounded-xl border p-3 pt-4 transition-shadow ride-edge ${i === 0 ? 'mt-4' : '!mt-6'}`} style={{ '--rc': m.color } as CSSProperties}>
                     <span className="absolute -top-2.5 left-3 bg-surface px-1.5 text-sm font-semibold leading-5" style={{ color: m.color }}>Ride {i + 1}</span>
+                    {/* A place with no photo between two rides (the user, 7 Dec; test logins first). */}
+                    {fillOn && i > 0 && d.rides[i - 1].to_lat != null && (
+                      <button type="button" onClick={() => addStop(i)}
+                        className="absolute -top-3 left-1/2 inline-flex -translate-x-1/2 items-center gap-1 rounded-full border border-ink-200 bg-surface px-2.5 py-0.5 text-xs font-semibold text-ink-600 hover:bg-ink-100">
+                        <Plus className="h-3 w-3" /> Add a stop
+                      </button>
+                    )}
                     <button type="button" className="absolute -top-3.5 right-3 grid h-7 w-7 place-items-center rounded-full border border-ink-200 bg-surface text-ink-400 transition-colors duration-150 hover:border-cyrixRed-200 hover:bg-cyrixRed-50 hover:text-cyrixRed-700 focus-visible:border-cyrixRed-200 focus-visible:text-cyrixRed-700 active:scale-95" aria-label="Remove ride" onClick={() => void removeRide(r.id)}><Trash2 className="h-3.5 w-3.5" /></button>
                     <div className="space-y-1.5">{placeBtn('from', r.from_name)}
                       {i === 0 && noProof && (
@@ -949,7 +1075,8 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
                         )
                       })()}</div>
                     <div className="mt-2.5 flex flex-wrap items-center gap-x-1.5 gap-y-2 sm:gap-x-2">
-                      <ModePicker value={r.mode} onChange={code => setMode(r.id, code)} blocked={code => outOfPolicy(code, rule, data.vehicles, d.day ?? undefined)} hidden={code => (code === 'walk' || code === 'with') && !walkFor(isTestLogin(c.ecode))} />
+                      <ModePicker value={r.mode_unset ? null : r.mode} onChange={code => setMode(r.id, code)} blocked={code => outOfPolicy(code, rule, data.vehicles, d.day ?? undefined)} hidden={code => (code === 'walk' || code === 'with') && !walkFor(isTestLogin(c.ecode))} />
+                      {r.mode_unset ? null : <>
                       {m.perKm ? (
                         <span className="relative min-w-[4.75rem] max-w-[8rem] flex-1">
                           <input type="number" inputMode="decimal" min={0} step="0.1" aria-label="Km" value={r.claimed_km ?? ''} placeholder="0"
@@ -988,6 +1115,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
                         onTicket={(rt, mode, refs) => void fillFromTicket(r.id, rt, mode, refs)} onChange={refresh} />}
                       {/* The amount only where it is not the fare itself: km x rate. */}
                       {m.perKm && <span className="ml-auto text-base font-semibold text-ink-900">{commute(r) && <span className="mr-1.5 text-xs font-medium text-ink-500">Home ↔ Work</span>}{money(paid(r))}</span>}
+                      </>}
                     </div>
                     {/* In a colleague's vehicle (te_0186): who paid, and whether their claim has the ride. */}
                     <WithLine rideId={r.id} check={withCheck.data} live={r.mode === 'with' ? { ...r, day: d.day } : undefined} />
@@ -1178,6 +1306,16 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
                 )
               })}
               {/* Hidden while the last ride ends at End my day: its To opens for a stop in between (the user, 29 Nov). */}
+              {fillOn && d.rides.length === 0 && dayPhotos.length > 0 && (
+                <button type="button" disabled={filling} onClick={() => void fillRides()}
+                  className="btn-lift flex w-full items-center gap-3 rounded-xl border-2 border-violet-400 bg-violet-50 p-3 text-left hover:bg-violet-100 disabled:opacity-70 dark:bg-violet-500/10">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-violet-600 text-white">{filling ? <Spinner className="h-4 w-4" /> : <Camera className="h-[18px] w-[18px]" />}</span>
+                  <span className="min-w-0">
+                    <span className="block text-sm font-semibold text-violet-800 dark:text-violet-300">Fill rides from photos</span>
+                    <span className="block text-xs text-ink-500">{stopsFromPhotos().length} visit{stopsFromPhotos().length === 1 ? '' : 's'}{startPlace ? ` · from ${startPlace.name.split(',')[0]}` : ''}{endPlace ? ` · to ${endPlace.name.split(',')[0]}` : ''}</span>
+                  </span>
+                </button>
+              )}
               {!endRideId && <button type="button" id="ride-add" className="ride-add btn-lift flex h-12 w-full items-center justify-center gap-2.5 rounded-xl border border-teal-300 bg-teal-50 text-sm font-semibold text-teal-800 hover:bg-teal-100" onClick={() => {
                 const last = d.rides[d.rides.length - 1]
                 const miss = !last ? null : last.to_lat == null ? 'to' : !last.purpose ? 'purpose' : photoNeeded(last) && !last.photo_skip?.trim() ? 'photo' : null
@@ -1241,7 +1379,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
               </label>
               <div className="mt-1">
                 <PickList tall label="Daily allowance" title="Daily allowance" placeholder="Daily allowance…" value={d.da_kind}
-                  options={daKindsFor(rule).filter(k => (k.code !== 'deputation' || dep || d.da_kind === 'deputation') && (k.code !== 'duty' || duty || d.da_kind === 'duty')).map(k => ({
+                  options={daKindsFor(rule).filter(k => (k.code !== 'deputation' || dep || d.da_kind === 'deputation') && (k.code !== 'duty' || dutyHere || d.da_kind === 'duty')).map(k => ({
                     value: k.code, ...DA_LOOKS[k.code],
                     label: k.code === 'duty' && duty ? duty.name : k.label,
                     hint: k.code !== 'none' ? money(daFor(rule, k.code, dayPurpose, data.office_purposes, depDa, dutyDa)) : undefined,
@@ -1255,7 +1393,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
           )}
 
           {/* ---- other expenses ---- */}
-          <section>
+          <section id="other-expenses" className="scroll-mt-24">
             <h3 className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-ink-800"><ReceiptIndianRupee className="h-4 w-4 text-amber-600" /> Other expenses</h3>
             {d.expenses.length > 0 && (
               <div className="mb-2 space-y-4 pt-2">
@@ -1372,7 +1510,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, onClose 
                 {blockers[0].text}{blockers.length > 1 ? ` · +${blockers.length - 1} more` : ''}
               </button>
             )}
-          <button type="button" className={`btn-primary h-11 shrink-0 whitespace-nowrap px-5 text-base ${blockers.length ? 'opacity-50' : ''}`} aria-disabled={blockers.length > 0} disabled={busy} onClick={() => void save()}>{busy && <Spinner className="h-4 w-4" />} Save claim</button>
+          <button type="button" className={`btn-primary h-11 shrink-0 whitespace-nowrap px-5 text-base ${blockers.length ? 'opacity-50' : ''}`} aria-disabled={blockers.length > 0} disabled={busy} onClick={() => void save()}>{busy && <Spinner className="h-4 w-4" />} {ready && d.rides.length ? 'Save my day' : 'Save claim'}</button>
         </div>
       {dating && (
         <Dialog title="Date" icon={<CalendarDays className="h-5 w-5 text-amber-600" />} onClose={() => setDating(false)}>

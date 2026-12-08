@@ -23,7 +23,11 @@ export interface VisitPhoto {
   device_id?: string | null; device?: string | null
   /** The claim it stands on: its number, 'draft', or none (te_my_photos only). */
   on?: string | null
+  /** How he came and why, asked when it was taken (te_0200; te_my_photos only). */
+  answer?: PhotoAnswer | null
 }
+/** Asked at a visit photo and at End my day (te_0200; the user, 7 Dec: "A is good"): the ride that came there. */
+export interface PhotoAnswer { mode: import('./claims').ModeCode; purpose: string; fare?: number | null; tickets?: string[]; at?: string }
 
 const rpc = async <T,>(fn: string, args?: Record<string, unknown>) => {
   const { data, error } = await supabase.rpc(fn, args)
@@ -173,16 +177,36 @@ export const nightOf = (p: { day: string; shot_at: string }) => {
 export const clockOf = (p: { day: string; shot_at: string }) => { const n = nightOf(p); return n ? `${clock(p.shot_at)} Â· ${n}` : clock(p.shot_at) }
 export const metres = (m: number) => (m < 1000 ? `${Math.round(m / 10) * 10 || Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`)
 
-/** Short-lived links for pictures this person may see (the bucket's own rule decides). */
-export function usePhotoUrls(paths: Array<string | null | undefined>) {
+/*
+  A small copy beside each photo (the user, 8 Dec: on an iPhone the page reloaded after a few seconds in another app —
+  Safari let go of a page holding a month of full photos). Made on the phone as the photo is sent, 400 px on its long
+  side; the grids show it, a press opens the whole photo. Photos from before have none and show whole, as before.
+*/
+export const smallOf = (path: string) => path.replace(/\.jpg$/, '.t.jpg')
+async function makeSmall(blob: Blob): Promise<Blob | null> {
+  try {
+    const img = await createImageBitmap(blob)
+    const k = Math.min(1, 400 / Math.max(img.width, img.height))
+    const cv = document.createElement('canvas')
+    cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k)
+    cv.getContext('2d')!.drawImage(img, 0, 0, cv.width, cv.height)
+    img.close()
+    return await new Promise<Blob | null>(ok => cv.toBlob(b => ok(b), 'image/jpeg', 0.7))
+  } catch { return null }
+}
+
+/** Short-lived links for pictures this person may see (the bucket's own rule decides); small: the small copy where there is one. */
+export function usePhotoUrls(paths: Array<string | null | undefined>, small = false) {
   const list = [...new Set(paths.filter((p): p is string => !!p))].sort()
   return useQuery({
-    queryKey: ['te_visit_urls', list],
+    queryKey: ['te_visit_urls', list, small],
     enabled: list.length > 0,
     staleTime: 8 * 60_000,
     queryFn: async () => {
-      const { data } = await supabase.storage.from('te-visits').createSignedUrls(list, 600)
-      return Object.fromEntries((data ?? []).filter(x => x.signedUrl).map(x => [x.path, x.signedUrl])) as Record<string, string>
+      const ask = small ? [...list, ...list.filter(p => p.endsWith('.jpg')).map(smallOf)] : list
+      const { data } = await supabase.storage.from('te-visits').createSignedUrls(ask, 600)
+      const got = Object.fromEntries((data ?? []).filter(x => x.signedUrl && x.path).map(x => [x.path!, x.signedUrl])) as Record<string, string>
+      return small ? Object.fromEntries(list.filter(p => got[p]).map(p => [p, got[smallOf(p)] ?? got[p]])) as Record<string, string> : got
     },
   })
 }
@@ -273,11 +297,13 @@ export async function deviceName() {
   return /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'Mac' : null
 }
 
-export interface Pending { id: string; blob: Blob; employee: string; fix: Fix; shot_at: string; place: string | null; for_day?: string | null }
+export interface Pending { id: string; blob: Blob; employee: string; fix: Fix; shot_at: string; place: string | null; for_day?: string | null; answer?: PhotoAnswer | null }
+/** Where a photo's file goes: known on the phone before it is sent, so an answer can follow a photo kept for a signal. */
+export const pathOf = (p: Pick<Pending, 'employee' | 'id'>) => `${p.employee}/${p.id}.jpg`
 
 /** Into the bucket, then recorded; a refusal from the database takes the picture back out. */
 export async function sendPhoto(p: Pending) {
-  const path = `${p.employee}/${p.id}.jpg`
+  const path = pathOf(p)
   const hash = await sha256(p.blob)
   const { error: up } = await supabase.storage.from('te-visits').upload(path, p.blob, { contentType: 'image/jpeg', upsert: false })
   if (up && !/exists|duplicate/i.test(up.message)) throw new Error(friendlyError(up))
@@ -293,11 +319,41 @@ export async function sendPhoto(p: Pending) {
     e.refused = true
     throw e
   }
+  // What was answered while it waited for a signal goes with it (te_0200).
+  if (p.answer) await supabase.rpc('te_photo_answer', { p_path: path, p_answer: p.answer })
+  // Its small copy; none if it fails, the whole photo shows instead.
+  const small = await makeSmall(p.blob)
+  if (small) await supabase.storage.from('te-visits').upload(smallOf(path), small, { contentType: 'image/jpeg', upsert: false }).catch(() => undefined)
 }
+
+/** The questions' lists (te_0200): the active purposes, those asking a ticket ID, and the person's call centre. */
+export interface AskSetup { purposes: string[]; tickets: string[]; project: string | null }
+export const useAskSetup = (on: boolean) => useQuery({ queryKey: ['te_ask_setup'], enabled: on, staleTime: 10 * 60_000, queryFn: () => rpc<AskSetup>('te_ask_setup') })
+/** A photo's answer: kept with it while it waits for a signal, else saved on it. */
+export async function answerPhoto(path: string, a: PhotoAnswer) {
+  const id = path.split('/').pop()!.replace(/\.jpg$/, '')
+  let waiting: Pending | undefined
+  try { waiting = await store<Pending | undefined>('readonly', s => s.get(id) as IDBRequest<Pending | undefined>) } catch { /* memory only */ }
+  waiting ??= memory.find(p => p.id === id)
+  if (waiting) {
+    const kept = { ...waiting, answer: a }
+    try { await store('readwrite', s => s.put(kept)) } catch { const i = memory.findIndex(p => p.id === id); if (i >= 0) memory[i] = kept }
+    return
+  }
+  await rpc('te_photo_answer', { p_path: path, p_answer: a })
+}
+/** The last answer given on this phone, by its day: "Same as last visit" before the list has it (te_0200). */
+const LAST_KEY = 'te.lastAnswer'
+export const keptLast = (day: string): PhotoAnswer | null => { try { const v = JSON.parse(localStorage.getItem(LAST_KEY) ?? 'null') as { day: string; a: PhotoAnswer } | null; return v?.day === day ? v.a : null } catch { return null } }
+export const keepLast = (day: string, a: PhotoAnswer) => { try { localStorage.setItem(LAST_KEY, JSON.stringify({ day, a })) } catch { /* this visit only */ } }
+/** The ride that ended the day (te_0200). */
+export const answerEnd = (day: string, a: PhotoAnswer) => rpc('te_day_end_answer', { p_day: day, p_answer: a })
+/** A day's answers for Fill rides from photos: each photo's by its id, and the end's. */
+export const dayAnswers = (day: string) => rpc<{ photos: Record<string, PhotoAnswer>; end: PhotoAnswer | null }>('te_day_answers', { p_day: day })
 
 export async function deletePhoto(id: string) {
   const path = await rpc<string>('te_photo_delete', { p_id: id })
-  await supabase.storage.from('te-visits').remove([path])
+  await supabase.storage.from('te-visits').remove([path, smallOf(path)])
 }
 
 export const newPending = (blob: Blob, employee: string, fix: Fix, at: Date, place: string | null, forDay?: string | null): Pending =>

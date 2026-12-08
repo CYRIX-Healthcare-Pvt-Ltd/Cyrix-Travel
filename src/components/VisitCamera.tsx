@@ -4,7 +4,8 @@ import { useAuth } from '@/contexts/AuthContext'
 import { Spinner } from '@/components/ui'
 import FixAccess from '@/components/FixAccess'
 import { onlyApproximate, PRECISE_HELP, type Fix } from '@/lib/geo'
-import { deviceId, deviceName, grab, onComputer, newPending, queuePhoto, sendPhoto, stamp, stampPlace } from '@/lib/visits'
+import { testPlacesOn, testSpot, testSpotUsed } from '@/lib/testPlaces'
+import { deviceId, deviceName, grab, onComputer, newPending, queuePhoto, sendPhoto, stamp, stampPlace, pathOf } from '@/lib/visits'
 
 /*
   The app's own camera (the user, 28 Oct: "no upload option only camera"): a live view and a shutter, no file picker,
@@ -25,7 +26,7 @@ function cameraSteps(): React.ReactNode[] {
 }
 
 /** `forDay`: the day before, for a visit of its trip after midnight (te_0108). */
-export default function VisitCamera({ onClose, onDone, forDay }: { forDay?: string | null; onClose: () => void; onDone: (text: string, queued: boolean, at?: { lat: number; lng: number; place: string | null }) => void }) {
+export default function VisitCamera({ onClose, onDone, forDay }: { forDay?: string | null; onClose: () => void; onDone: (text: string, queued: boolean, at?: { lat: number; lng: number; place: string | null; path?: string }) => void }) {
   const { employee } = useAuth()
   const video = useRef<HTMLVideoElement>(null)
   const [live, setLive] = useState(false)
@@ -111,6 +112,8 @@ export default function VisitCamera({ onClose, onDone, forDay }: { forDay?: stri
   }, [attempt, access])
 
   useEffect(() => {
+    // E9999's three test places, in turn.
+    if (testPlacesOn(employee?.ecode)) { setFix(testSpot()); return }
     const watch = navigator.geolocation?.watchPosition(
       p => setFix({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy }),
       e => setErr(e.code === e.PERMISSION_DENIED ? 'Location is switched off for this page. Allow location in the browser, then try again.' : 'Your location could not be read. Step outside or wait a moment.'),
@@ -148,8 +151,8 @@ export default function VisitCamera({ onClose, onDone, forDay }: { forDay?: stri
     if (!shot || !employee) return
     setBusy('sending'); setErr(null)
     const p = newPending(shot.blob, employee.id, shot.fix, shot.at, shot.place, forDay)
-    const where = { lat: shot.fix.lat, lng: shot.fix.lng, place: shot.place }
-    try { await sendPhoto(p); onDone('Photo saved', false, where) }
+    const where = { lat: shot.fix.lat, lng: shot.fix.lng, place: shot.place, path: pathOf(p) }
+    try { await sendPhoto(p); if (testPlacesOn(employee?.ecode)) testSpotUsed(); onDone('Photo saved', false, where) }
     catch (e) {
       if ((e as { refused?: boolean }).refused) { setErr((e as Error).message); setBusy(null); return }
       // No signal: it waits on the phone and goes when the phone is back online.
