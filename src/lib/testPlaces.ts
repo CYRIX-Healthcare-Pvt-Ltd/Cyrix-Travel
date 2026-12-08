@@ -5,7 +5,8 @@ import type { Fix } from './geo'
   take visit photo, make 3 random locations"): Start and End my day stand at its home; each visit photo at the next of
   three places near it, in turn. E9999 only.
 */
-export const testPlacesOn = (ecode?: string | null) => (ecode ?? '').toUpperCase() === 'E9999'
+// Off since 8 Dec (the user: "Real location for all"); E9999 uses the phone's own place again. Kept for another test.
+export const testPlacesOn = (_ecode?: string | null) => false
 export const testHome: Fix = { lat: 9.4125, lng: 77.0795, accuracy: 8 }
 const SPOTS: Fix[] = [
   { lat: 9.4000, lng: 77.0500, accuracy: 8 },

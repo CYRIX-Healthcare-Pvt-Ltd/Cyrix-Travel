@@ -1972,3 +1972,11 @@
   :root:not([data-theme='light']) .cyra-by .cyra-by-dark { display: block; }
 }
 @media (max-width: 639px) { .cyra-by { display: none; } }
+
+/*
+ * Take visit photo above the phone bar (the user, 8 Dec: "C"; "dont need animation"): a gap in the page's own colour
+ * lifts it off the photos passing under it, with a faint rose ring (the Photo tab's colour) round the gap. Phones only.
+ */
+@media (max-width: 1023px) {
+  .photo-fab { box-shadow: 0 0 0 5px rgb(var(--canvas)), 0 0 0 6.5px rgb(244 63 94 / 0.45), 0 0 16px 4px rgb(244 63 94 / 0.25); }
+}

@@ -119,8 +119,8 @@ export default function VisitPhotos() {
       {!myDay ? null : mustStart ? !openDay && <StartDayButton onStarted={s => setTried(s)} /> : !ended && (
         <div className="flex flex-col gap-2 sm:flex-row">
           {/* On a phone the photo sits above the bottom bar, under the thumb, and stays while the list scrolls (the user, 7 Dec). */}
-          <div className={photoLow ? 'fixed inset-x-0 bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] z-20 px-4 lg:static lg:z-auto lg:px-0' : 'contents'}>
-            <button type="button" className={photoLow ? 'btn-primary btn-go h-12 w-full rounded-full text-base shadow-lg lg:w-auto lg:rounded-xl lg:px-6 lg:shadow-none' : 'btn-primary btn-go h-12 w-full text-base sm:w-auto sm:px-6'} onClick={() => { setNote(null); setCamera(true) }}>
+          <div className={photoLow ? 'fixed inset-x-0 bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] z-20 px-4 lg:static lg:z-auto lg:px-0' : 'contents'}>
+            <button type="button" className={photoLow ? 'photo-fab btn-primary btn-go h-12 w-full rounded-full text-base shadow-lg lg:w-auto lg:rounded-xl lg:px-6 lg:shadow-none' : 'btn-primary btn-go h-12 w-full text-base sm:w-auto sm:px-6'} onClick={() => { setNote(null); setCamera(true) }}>
               <Camera className="h-5 w-5" /> Take visit photo
             </button>
           </div>
@@ -240,7 +240,7 @@ export default function VisitPhotos() {
       )}
 
       {/* Room under the last photos for the photo button above the bottom bar. */}
-      {photoLow && myDay && !mustStart && !ended && <div className="h-16 lg:hidden" aria-hidden="true" />}
+      {photoLow && myDay && !mustStart && !ended && <div className="h-20 lg:hidden" aria-hidden="true" />}
       {camera && <VisitCamera forDay={typeof camera === 'string' ? camera : null} onClose={() => setCamera(false)} onDone={photoDone} />}
       {dayReady.popup}
       {asking && <AskVisit title={asking.title} day={asking.day} last={asking.last} ticketLook={tester}
