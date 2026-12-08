@@ -32,7 +32,7 @@ import {
   autoAfterBike, autoOver, DA_KINDS, DA_LOOKS, daKindsFor, isAurum, expenseIcon, expenseKinds, expenseRole, expenseTone, purposeLook, kmWay, autoDa, districtOf, MODES, daFor, hotelLimit, isBreakdown, km, kmCanReach, kmChanged, kmRange, money, monthName, needsBill, newId,
   rpc, kmOutFromHome, areaOf, billMatches, billRead, companyOf, dayTotal, distanceKm, lookupPlace, outOfPolicy, rideAmount, roadKm, visitedPlaces, type ClaimData, type ReturnLeg, type Day, type DaKind, type ModeCode, type MoreTicket, type Place, type Ride, shortExtra, roadBand, mapBand, dayExtra, roadWhyPct, setRoadRules, walkFor } from '@/lib/claims'
 import { depOn, sameState } from '@/lib/deputation'
-import { dutyOn } from '@/lib/duty'
+import { dutyNear, dutyOn } from '@/lib/duty'
 
 /*
   One day of the claim (the user, 17 Oct: day cards): when, why, the rides with their places picked
@@ -407,6 +407,12 @@ export default function DayEditor({ data, initial: raw, chosen = false, ready = 
   const dayEnd = data.day_ends?.find(s => s.day === d.day) ?? null
   // Ended the next morning (te_0150): the last ride is the day's end; how far the phone was is only an observation.
   const endPlace: Place | null = dayEnd && !endedNextMorning(dayEnd) ? (startName(dayEnd) === 'Home' && home ? home : { name: startName(dayEnd), lat: dayEnd.lat, lng: dayEnd.lng }) : null
+  // The duty's DA only when the day was near its place (te_0201): a ride, a photo, the start or the end.
+  const dutyHere = dutyNear(duty, [
+    ...d.rides.flatMap(r => [r.from_lat != null ? { lat: r.from_lat, lng: r.from_lng! } : null, r.to_lat != null ? { lat: r.to_lat, lng: r.to_lng! } : null]),
+    ...dayPhotos.map(p => ({ lat: p.lat, lng: p.lng })),
+    dayStart ? { lat: dayStart.lat, lng: dayStart.lng } : null, dayEnd ? { lat: dayEnd.lat, lng: dayEnd.lng } : null,
+  ])
   const lastRide = d.rides[d.rides.length - 1]
   const endRideId = endPlace && lastRide?.to_lat != null && lastRide.to_name === endPlace.name && distanceKm(endPlace, { lat: lastRide.to_lat, lng: lastRide.to_lng! }) <= 0.05 ? lastRide.id : null
   useEffect(() => {
@@ -548,7 +554,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, ready = 
   }, [d.rides, stops])
   const stay = !!(d.hotel || d.room_by)
   const stopsKey = stops.map(p => `${p.lat.toFixed(3)},${p.lng.toFixed(3)}`).join('|') + (stay ? '|stay' : '')
-  const depKey = (dep ? `|dep:${dep.state}:${dep.from_day}:${dep.to_day}` : '') + (duty ? `|duty:${duty.from_day}:${duty.to_day}` : '')
+  const depKey = (dep ? `|dep:${dep.state}:${dep.from_day}:${dep.to_day}` : '') + (dutyHere && duty ? `|duty:${duty.from_day}:${duty.to_day}` : '')
   const applied = useRef(saved || kept ? stopsKey + depKey : '')
   useEffect(() => {
     if (!stops.length || !homeReady) return
@@ -564,7 +570,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, ready = 
         }
         if (!outside) k = 'deputation'
       }
-      if (duty) { k = 'duty'; outside = null }
+      if (dutyHere) { k = 'duty'; outside = null }
       // Aurum: local is within 100 km of base and has no allowance; past it, outstation at actual (the person may
       // choose per diem instead).
       // By road from home since 20 Nov (te_0168): the rides' km out; a day not starting from home keeps the straight line.
@@ -579,9 +585,9 @@ export default function DayEditor({ data, initial: raw, chosen = false, ready = 
   }, [stopsKey, homeReady, depKey])
   // A new day inside a deputation with no rides yet is a day at the site; a day moved out of it loses that DA.
   useEffect(() => {
-    if (duty && !saved && !kept && !stops.length && d.da_kind === 'none') set({ da_kind: 'duty' })
+    if (dutyHere && !saved && !kept && !stops.length && d.da_kind === 'none') set({ da_kind: 'duty' })
     else if (dep && !saved && !kept && !stops.length && d.da_kind === 'none') set({ da_kind: 'deputation' })
-    if (!duty && d.da_kind === 'duty') set({ da_kind: auto && auto !== 'duty' ? auto : 'none' })
+    if (!dutyHere && d.da_kind === 'duty') set({ da_kind: auto && auto !== 'duty' ? auto : 'none' })
     if (!dep && d.da_kind === 'deputation') { set({ da_kind: auto && auto !== 'deputation' ? auto : 'none' }); setOff(null) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [depKey])
@@ -1373,7 +1379,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, ready = 
               </label>
               <div className="mt-1">
                 <PickList tall label="Daily allowance" title="Daily allowance" placeholder="Daily allowance…" value={d.da_kind}
-                  options={daKindsFor(rule).filter(k => (k.code !== 'deputation' || dep || d.da_kind === 'deputation') && (k.code !== 'duty' || duty || d.da_kind === 'duty')).map(k => ({
+                  options={daKindsFor(rule).filter(k => (k.code !== 'deputation' || dep || d.da_kind === 'deputation') && (k.code !== 'duty' || dutyHere || d.da_kind === 'duty')).map(k => ({
                     value: k.code, ...DA_LOOKS[k.code],
                     label: k.code === 'duty' && duty ? duty.name : k.label,
                     hint: k.code !== 'none' ? money(daFor(rule, k.code, dayPurpose, data.office_purposes, depDa, dutyDa)) : undefined,
