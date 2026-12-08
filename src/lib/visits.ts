@@ -177,16 +177,36 @@ export const nightOf = (p: { day: string; shot_at: string }) => {
 export const clockOf = (p: { day: string; shot_at: string }) => { const n = nightOf(p); return n ? `${clock(p.shot_at)} Â· ${n}` : clock(p.shot_at) }
 export const metres = (m: number) => (m < 1000 ? `${Math.round(m / 10) * 10 || Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`)
 
-/** Short-lived links for pictures this person may see (the bucket's own rule decides). */
-export function usePhotoUrls(paths: Array<string | null | undefined>) {
+/*
+  A small copy beside each photo (the user, 8 Dec: on an iPhone the page reloaded after a few seconds in another app —
+  Safari let go of a page holding a month of full photos). Made on the phone as the photo is sent, 400 px on its long
+  side; the grids show it, a press opens the whole photo. Photos from before have none and show whole, as before.
+*/
+export const smallOf = (path: string) => path.replace(/\.jpg$/, '.t.jpg')
+async function makeSmall(blob: Blob): Promise<Blob | null> {
+  try {
+    const img = await createImageBitmap(blob)
+    const k = Math.min(1, 400 / Math.max(img.width, img.height))
+    const cv = document.createElement('canvas')
+    cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k)
+    cv.getContext('2d')!.drawImage(img, 0, 0, cv.width, cv.height)
+    img.close()
+    return await new Promise<Blob | null>(ok => cv.toBlob(b => ok(b), 'image/jpeg', 0.7))
+  } catch { return null }
+}
+
+/** Short-lived links for pictures this person may see (the bucket's own rule decides); small: the small copy where there is one. */
+export function usePhotoUrls(paths: Array<string | null | undefined>, small = false) {
   const list = [...new Set(paths.filter((p): p is string => !!p))].sort()
   return useQuery({
-    queryKey: ['te_visit_urls', list],
+    queryKey: ['te_visit_urls', list, small],
     enabled: list.length > 0,
     staleTime: 8 * 60_000,
     queryFn: async () => {
-      const { data } = await supabase.storage.from('te-visits').createSignedUrls(list, 600)
-      return Object.fromEntries((data ?? []).filter(x => x.signedUrl).map(x => [x.path, x.signedUrl])) as Record<string, string>
+      const ask = small ? [...list, ...list.filter(p => p.endsWith('.jpg')).map(smallOf)] : list
+      const { data } = await supabase.storage.from('te-visits').createSignedUrls(ask, 600)
+      const got = Object.fromEntries((data ?? []).filter(x => x.signedUrl && x.path).map(x => [x.path!, x.signedUrl])) as Record<string, string>
+      return small ? Object.fromEntries(list.filter(p => got[p]).map(p => [p, got[smallOf(p)] ?? got[p]])) as Record<string, string> : got
     },
   })
 }
@@ -301,6 +321,9 @@ export async function sendPhoto(p: Pending) {
   }
   // What was answered while it waited for a signal goes with it (te_0200).
   if (p.answer) await supabase.rpc('te_photo_answer', { p_path: path, p_answer: p.answer })
+  // Its small copy; none if it fails, the whole photo shows instead.
+  const small = await makeSmall(p.blob)
+  if (small) await supabase.storage.from('te-visits').upload(smallOf(path), small, { contentType: 'image/jpeg', upsert: false }).catch(() => undefined)
 }
 
 /** The questions' lists (te_0200): the active purposes, those asking a ticket ID, and the person's call centre. */
@@ -330,7 +353,7 @@ export const dayAnswers = (day: string) => rpc<{ photos: Record<string, PhotoAns
 
 export async function deletePhoto(id: string) {
   const path = await rpc<string>('te_photo_delete', { p_id: id })
-  await supabase.storage.from('te-visits').remove([path])
+  await supabase.storage.from('te-visits').remove([path, smallOf(path)])
 }
 
 export const newPending = (blob: Blob, employee: string, fix: Fix, at: Date, place: string | null, forDay?: string | null): Pending =>

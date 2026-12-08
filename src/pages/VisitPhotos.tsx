@@ -44,6 +44,7 @@ export default function VisitPhotos() {
   const { from, to } = custom ? (span.from <= span.to ? span : { from: span.to, to: span.from }) : period === 'last' ? lastMonth : thisMonth
   const { data, isLoading } = useMyPhotos(from, to)
   const urls = usePhotoUrls((data ?? []).map(p => p.path)).data ?? {}
+  const smallUrls = usePhotoUrls((data ?? []).map(p => p.path), true).data ?? {}
   // Start my day (te_0104): pressed first each day, then the camera; the day's start is its first tile, drawn.
   const { data: myDay } = useMyDay()
   const { data: savedStarts } = useMyStarts(from, to)
@@ -191,7 +192,7 @@ export default function VisitPhotos() {
                   )}
                   <button type="button" className={`card w-full overflow-hidden text-left ${cols >= 4 ? '!rounded-lg' : ''}`} style={m ? { boxShadow: `0 0 0 1.5px ${m.color}` } : undefined} onClick={() => setOpen(p)}>
                     <div className={`relative bg-ink-100 ${cols >= 4 ? 'aspect-square' : 'aspect-[4/3]'}`}>
-                      {p.path && urls[p.path] ? <img src={urls[p.path]} alt={p.place ?? 'Visit photo'} className="h-full w-full object-cover" loading="lazy" /> : <div className="grid h-full place-items-center p-1 text-center text-xs text-ink-400">{p.path ? '' : cols >= 4 ? '' : 'Removed after payment'}</div>}
+                      {p.path && smallUrls[p.path] ? <img src={smallUrls[p.path]} alt={p.place ?? 'Visit photo'} className="h-full w-full object-cover" loading="lazy" /> : <div className="grid h-full place-items-center p-1 text-center text-xs text-ink-400">{p.path ? '' : cols >= 4 ? '' : 'Removed after payment'}</div>}
                       {cols >= 4 && <span className={`absolute bottom-1 left-1 rounded px-1 text-[10px] font-medium leading-4 text-white ${nightOf(p) ? 'bg-indigo-700/90' : 'bg-black/60'}`}>{nightOf(p) && <Moon className="mr-0.5 inline h-2.5 w-2.5" />}{clock(p.shot_at)}</span>}
                     </div>
                     {cols < 4 && <div className={`space-y-0.5 ${cols === 3 ? 'px-2 py-1.5' : 'px-2.5 py-2'}`}>

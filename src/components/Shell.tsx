@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { Outlet } from 'react-router-dom'
 import HomeGate from '@/components/HomeGate'
 import Bell from '@/components/Bell'
@@ -19,6 +20,9 @@ import WaitingPhotos from '@/components/WaitingPhotos'
  * phone tabs), the same as every module. Only the pages, their counts and
  * Travel's own bell and feedback buttons are Travel's.
  */
+const MANAGES_KEY = 'te.manages'
+const keptManages = () => { try { return localStorage.getItem(MANAGES_KEY) === '1' } catch { return false } }
+
 export default function Shell() {
   const { employee, isAdmin, isDesk, isFinance, signOut } = useAuth()
   const { data: inbox } = useInbox()
@@ -28,7 +32,11 @@ export default function Shell() {
   const { data: vehicles } = useVehicleInbox()
   const photos = useVisitSetup().data?.on
   const waiting = (inbox ?? []).filter(c => c.waiting).length + (advances ?? []).filter(a => a.waiting).length + (deputations ?? []).filter(d => d.waiting).length + (vehicles ?? []).filter(v => v.waiting).length
-  const manages = (inbox ?? []).length > 0 || (advances ?? []).length > 0 || (deputations ?? []).length > 0 || (vehicles ?? []).length > 0 || isDesk
+  const loaded = inbox !== undefined && advances !== undefined && deputations !== undefined && vehicles !== undefined
+  const managesNow = (inbox ?? []).length > 0 || (advances ?? []).length > 0 || (deputations ?? []).length > 0 || (vehicles ?? []).length > 0 || isDesk
+  // Until the lists answer, the last visit's answer: the phone bar showed six tabs, then jumped to four and More (the user, 8 Dec).
+  const manages = loaded ? managesNow : managesNow || keptManages()
+  useEffect(() => { if (loaded) { try { localStorage.setItem(MANAGES_KEY, managesNow ? '1' : '0') } catch { /* this visit only */ } } }, [loaded, managesNow])
 
   const items: NavItem[] = [
     { to: '/', label: 'Summary', short: 'Summary', icon: BarChart3, tone: 'sky', end: true },

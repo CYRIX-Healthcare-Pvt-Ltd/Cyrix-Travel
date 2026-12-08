@@ -474,11 +474,18 @@ export default function DayEditor({ data, initial: raw, chosen = false, ready = 
     } finally { setFilling(false) }
   }
   // Your day is ready (te_0200): filled once as it opens, when it has no rides yet and its home is known.
+  // Also a day not saved yet whose photos were all answered at the spot (the user, 8 Dec: "8th i entered details, but on clicking 8th it is not auto filling").
   const autoFilled = useRef(false)
   useEffect(() => {
-    if (!ready || autoFilled.current || !fillOn || !homeReady || d.rides.length || (!dayPhotos.length && !(startPlace && endPlace))) return
+    if (autoFilled.current || !fillOn || !homeReady || d.rides.length || (!dayPhotos.length && !(startPlace && endPlace))) return
+    if (ready) {
+      autoFilled.current = true
+      void fillRides().then(() => { if (extras) window.setTimeout(() => document.getElementById('other-expenses')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 400) })
+      return
+    }
+    if (saved || !dayPhotos.length || !d.day) return
     autoFilled.current = true
-    void fillRides().then(() => { if (extras) window.setTimeout(() => document.getElementById('other-expenses')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 400) })
+    void dayAnswers(d.day).then(said => { if (said && dayPhotos.every(p => !!said.photos[p.id])) void fillRides() }).catch(() => undefined)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, fillOn, homeReady, d.rides.length, dayPhotos.length])
   // A day already filled opens at Other expenses straight away.
