@@ -141,7 +141,7 @@ export function Bill({ path, label, at }: { path: string; label: string; at: Poi
     <span className="block">
       <button type="button" className="btn-press block overflow-hidden rounded-lg border border-ink-200 bg-ink-50" onClick={() => setOpen(true)} disabled={!url} aria-label={`Open the ${label.toLowerCase()}`}>
         {url
-          ? <img src={url} alt={label} className="h-24 w-32 object-cover" />
+          ? <img src={url} alt={label} loading="lazy" decoding="async" className="h-24 w-32 object-cover" />
           : <span className="grid h-24 w-32 place-items-center text-ink-400"><FileText className="h-6 w-6" /></span>}
       </button>
       {at && <a className="link-accent mt-1 inline-flex items-center gap-1 text-xs underline" href={mapLink(at)} target="_blank" rel="noreferrer">where it was taken <ExternalLink className="h-3 w-3" /></a>}

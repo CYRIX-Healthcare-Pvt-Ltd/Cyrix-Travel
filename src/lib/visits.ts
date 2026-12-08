@@ -178,7 +178,7 @@ export const clockOf = (p: { day: string; shot_at: string }) => { const n = nigh
 export const metres = (m: number) => (m < 1000 ? `${Math.round(m / 10) * 10 || Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`)
 
 /*
-  A small copy beside each photo (the user, 8 Dec: on an iPhone the page reloaded after a few seconds in another app —
+  A small copy beside each photo (the user, 8 Dec: on an iPhone the page reloaded after a few seconds in another app â€”
   Safari let go of a page holding a month of full photos). Made on the phone as the photo is sent, 400 px on its long
   side; the grids show it, a press opens the whole photo. Photos from before have none and show whole, as before.
 */
@@ -195,18 +195,45 @@ async function makeSmall(blob: Blob): Promise<Blob | null> {
   } catch { return null }
 }
 
-/** Short-lived links for pictures this person may see (the bucket's own rule decides); small: the small copy where there is one. */
+/**
+ * Links to visit photos, good for 6 hours (8 Dec: storage connections ran to 40 of 90 when a claim's photos each asked
+ * on their own). Every photo asked for within 30 ms goes in one request; a link is reused for 5 hours, so the phone
+ * shows its saved copy instead of downloading the photo again.
+ */
+const LINK_SECS = 6 * 3600
+let waiting: Map<string, Array<(u: string | null) => void>> | null = null
+function linkFor(path: string): Promise<string | null> {
+  return new Promise(done => {
+    if (!waiting) { waiting = new Map(); setTimeout(askLinks, 30) }
+    const q = waiting.get(path)
+    if (q) q.push(done); else waiting.set(path, [done])
+  })
+}
+async function askLinks() {
+  const q = waiting!; waiting = null
+  const paths = [...q.keys()]
+  for (let i = 0; i < paths.length; i += 200) {
+    const part = paths.slice(i, i + 200)
+    const { data } = await supabase.storage.from('te-visits').createSignedUrls(part, LINK_SECS)
+    const got = new Map((data ?? []).filter(x => x.signedUrl && x.path).map(x => [x.path!, x.signedUrl]))
+    for (const p of part) for (const done of q.get(p)!) done(got.get(p) ?? null)
+  }
+}
+
+/** Links for pictures this person may see (the bucket's own rule decides); small: the small copy where there is one. */
 export function usePhotoUrls(paths: Array<string | null | undefined>, small = false) {
   const list = [...new Set(paths.filter((p): p is string => !!p))].sort()
   return useQuery({
     queryKey: ['te_visit_urls', list, small],
     enabled: list.length > 0,
-    staleTime: 8 * 60_000,
+    staleTime: 5 * 3600_000,
+    gcTime: 5 * 3600_000,
     queryFn: async () => {
-      const ask = small ? [...list, ...list.filter(p => p.endsWith('.jpg')).map(smallOf)] : list
-      const { data } = await supabase.storage.from('te-visits').createSignedUrls(ask, 600)
-      const got = Object.fromEntries((data ?? []).filter(x => x.signedUrl && x.path).map(x => [x.path!, x.signedUrl])) as Record<string, string>
-      return small ? Object.fromEntries(list.filter(p => got[p]).map(p => [p, got[smallOf(p)] ?? got[p]])) as Record<string, string> : got
+      const pairs = await Promise.all(list.map(async p => {
+        const own = small && p.endsWith('.jpg') ? await linkFor(smallOf(p)) ?? await linkFor(p) : await linkFor(p)
+        return [p, own] as const
+      }))
+      return Object.fromEntries(pairs.filter(([, u]) => u)) as Record<string, string>
     },
   })
 }

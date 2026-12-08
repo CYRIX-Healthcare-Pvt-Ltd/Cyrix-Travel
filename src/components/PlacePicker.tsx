@@ -252,7 +252,7 @@ export default function PlacePicker({ title, start, near, other, quick, photos, 
               <button type="button" onClick={() => void pickPhoto(suggest)} disabled={!!fromPhoto}
                 className="mb-3 flex w-full items-center gap-3 ring-glow rounded-xl p-2 text-left">
                 <span className="relative grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-lg bg-ink-100">
-                  {suggest.path && (suggest.path.startsWith('data:') || photoUrls[suggest.path]) ? <img src={suggest.path.startsWith('data:') ? suggest.path : photoUrls[suggest.path]} alt="" className="absolute inset-0 h-full w-full object-cover" /> : <Camera className="h-5 w-5 text-ink-400" />}
+                  {suggest.path && (suggest.path.startsWith('data:') || photoUrls[suggest.path]) ? <img src={suggest.path.startsWith('data:') ? suggest.path : photoUrls[suggest.path]} alt="" loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover" /> : <Camera className="h-5 w-5 text-ink-400" />}
                   <span className="absolute left-0.5 top-0.5 grid h-4 w-4 place-items-center rounded-full bg-black/75 text-[10px] font-bold text-white">{[...photos!].sort((a, b) => a.shot_at.localeCompare(b.shot_at)).findIndex(x => x.id === suggest.id) + 1}</span>
                 </span>
                 <span className="min-w-0 flex-1">
@@ -269,7 +269,7 @@ export default function PlacePicker({ title, start, near, other, quick, photos, 
                 <button key={ph.id} type="button" onClick={() => void pickPhoto(ph)} disabled={!!fromPhoto}
                   className={`w-24 shrink-0 overflow-hidden rounded-xl border text-left transition-colors ${used?.includes(ph.id) ? 'border-emerald-500 outline outline-2 -outline-offset-2 outline-emerald-500' : 'border-ink-200 hover:border-ink-400'}`}>
                   <span className="relative grid h-14 w-full place-items-center overflow-hidden bg-ink-100">
-                    {ph.path && (ph.path.startsWith('data:') || photoUrls[ph.path]) ? <img src={ph.path.startsWith('data:') ? ph.path : photoUrls[ph.path]} alt="" className="absolute inset-0 h-full w-full object-cover" /> : <Camera className="h-5 w-5 text-ink-400" />}
+                    {ph.path && (ph.path.startsWith('data:') || photoUrls[ph.path]) ? <img src={ph.path.startsWith('data:') ? ph.path : photoUrls[ph.path]} alt="" loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover" /> : <Camera className="h-5 w-5 text-ink-400" />}
                     {/* The order taken that day, and the ride a used one is on (the user, 20 Nov). */}
                     <span className="absolute left-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-black/75 text-[11px] font-bold text-white ring-1 ring-white/70 shadow">{i + 1}</span>
                     {used?.includes(ph.id) && (usedBy?.[ph.id]
