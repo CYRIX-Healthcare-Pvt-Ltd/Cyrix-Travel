@@ -1401,13 +1401,13 @@ export function autoAfterBike(rides: Array<{ id: string; mode: string; fare: num
 }
 
 /**
- * Aurum's 100 km (the user, 20 Nov: "from home", "road"): on a day that starts from home, the rides' km from home up
- * to the place farthest from it. Null when the day does not start from home (a trip's later day) or has no rides.
+ * Aurum's 100 km (the user, 9 Dec: "the 100 km is radius"): on a day that starts from home, the straight-line km from
+ * home to the day's farthest place. Null when the day does not start from home (a trip's later day) or has no rides.
  */
-export function kmOutFromHome(rides: Array<Pick<Ride, 'from_lat' | 'from_lng' | 'to_lat' | 'to_lng' | 'claimed_km' | 'map_km'>>, home: { lat: number; lng: number } | null): number | null {
+export function kmOutFromHome(rides: Array<Pick<Ride, 'from_lat' | 'from_lng' | 'to_lat' | 'to_lng'>>, home: { lat: number; lng: number } | null): number | null {
   if (!home || !rides.length || rides[0].from_lat == null || rides[0].from_lng == null) return null
   if (distanceKm(home, { lat: rides[0].from_lat, lng: rides[0].from_lng }) > 0.5) return null
-  let far = -1, best = -1
-  rides.forEach((r, i) => { if (r.to_lat != null && r.to_lng != null) { const k = distanceKm(home, { lat: r.to_lat, lng: r.to_lng }); if (k > best) { best = k; far = i } } })
-  return rides.slice(0, far + 1).reduce((t, r) => t + Number(r.claimed_km ?? r.map_km ?? 0), 0)
+  let best = 0
+  rides.forEach(r => { if (r.to_lat != null && r.to_lng != null) best = Math.max(best, distanceKm(home, { lat: r.to_lat, lng: r.to_lng })) })
+  return best
 }

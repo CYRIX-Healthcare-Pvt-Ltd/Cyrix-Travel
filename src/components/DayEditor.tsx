@@ -805,7 +805,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, ready = 
   // A past day with neither Start my day nor a photo: ride 1's From is chosen with why, one of the month's limit (te_0169).
   if (noProof && d.rides.length && !d.start_skip?.trim()) blockers.push({ text: 'Write why Start my day was missed', to: 'start-skip' })
   if (noProof && d.start_skip != null && setup?.after === 'block' && skipsUsed > setup.skips) blockers.push({ text: `Photo not possible is used up for this month (${setup.skips})`, to: 'start-skip' })
-  if (outKm != null && outKm < 100 && String(d.da_kind ?? '').startsWith('aurum')) blockers.push({ text: `Only ${Math.round(outKm)} km from home by road: local travel, choose None`, to: 'day-da' })
+  if (outKm != null && outKm < 100 && String(d.da_kind ?? '').startsWith('aurum')) blockers.push({ text: `Farthest place only ${Math.round(outKm)} km from home, inside 100 km: local travel, choose None`, to: 'day-da' })
   for (const [i, r] of d.rides.entries()) {
     const n = `ride ${i + 1}`, to = 'ride-' + r.id, m = MODES[r.mode]
     if (r.mode_unset) { blockers.push({ text: `Choose the mode of ${n}`, to }); if (!r.purpose) blockers.push({ text: `Choose the purpose of ${n}`, to }); continue }
