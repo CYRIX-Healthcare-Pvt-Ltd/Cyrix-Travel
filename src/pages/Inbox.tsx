@@ -18,7 +18,7 @@ import ApproveAll from '@/components/ApproveAll'
 import { exportApprovals } from '@/lib/exportApprovals'
 import { Alert, PageLoader } from '@/components/ui'
 import { useClaimFilter } from '@/components/ClaimRows'
-import { claimName, km, money, rpc, useInbox, type ClaimData } from '@/lib/claims'
+import { claimName, km, money, rpc, useInboxAll, type ClaimData } from '@/lib/claims'
 
 /**
  * Claims waiting on this person — manager, coordinator or Travel Desk — and the ones they passed on, still to
@@ -70,7 +70,6 @@ export function useClaimsData(ids: string[]) {
 export const keptTab = (): Tab => { try { const t = sessionStorage.getItem(TAB_KEY); return TABS.some(([k]) => k === t) ? (t as Tab) : 'waiting' } catch { return 'waiting' } }
 
 export default function Inbox() {
-  const { data, isLoading, error } = useInbox()
   /*
     A desk or admin person who also has reportees sees the whole company here; My team keeps only the people under
     them, and opens first (te_0099; the user, 3 Nov: "this smitha has reportees also … how to only take here teams?",
@@ -86,6 +85,8 @@ export default function Inbox() {
   const sent = useLocation().state as { done?: string; tab?: Tab } | null
   const done = sent?.done
   const find = useClaimFilter('te.approvals')
+  // Every claim in the dates chosen, not the newest 200 (te_0206).
+  const { data, isLoading, error } = useInboxAll(find.from, find.to)
   const back = useNavigationType() === 'POP'
   // Back from a person's page (its arrow) on the tab it was opened from.
   const [tab, setTabState] = useState<Tab>(() => { const t = back ? keptTab() : sent?.tab ?? 'waiting'; try { sessionStorage.setItem(TAB_KEY, t) } catch { /* only a convenience */ } return t })
@@ -206,7 +207,7 @@ const switches: Array<readonly [string, string, number]> = [['claims', 'Claims',
         </div>
         {(data?.length ?? 0) > 0 && <div className="min-w-0 lg:flex-1">{find.bar()}</div>}
       </div>
-      {(shown.length > 0 || find.active) && (
+      {(found.length > 0 || find.active) && (
         <div className="grid grid-cols-[auto_auto_minmax(0,1fr)] gap-2 sm:grid-cols-[repeat(4,minmax(0,1fr))_auto_auto_auto] lg:grid-cols-[repeat(4,minmax(0,1fr))_auto_auto]">
           {find.toggle()}
           {strip.map(([l, v, I, tile, dot]) => (
@@ -216,7 +217,7 @@ const switches: Array<readonly [string, string, number]> = [['claims', 'Claims',
               <div className="min-w-0"><p className="text-xs font-medium text-ink-600">{l}</p><p className="truncate text-base font-semibold tabular-nums text-ink-900">{v}</p></div>
             </div>
           ))}
-          <button type="button" aria-label="Excel" disabled={!shown.length} className="btn-lift inline-flex items-center justify-center gap-2 rounded-lg border border-green-600/40 px-3 text-sm font-semibold text-green-700 hover:bg-green-50 disabled:opacity-50 h-10 sm:h-auto" onClick={() => void exportApprovals({ file: `Travel approvals - ${TABS.find(([k]) => k === tab)?.[1]}`, heading: `Travel claims · ${TABS.find(([k]) => k === tab)?.[1]}`, rows: shown })}>
+          <button type="button" aria-label="Excel" disabled={!found.length} className="btn-lift inline-flex items-center justify-center gap-2 rounded-lg border border-green-600/40 px-3 text-sm font-semibold text-green-700 hover:bg-green-50 disabled:opacity-50 h-10 sm:h-auto" onClick={() => void exportApprovals({ file: `Travel claims - ${find.label}`, heading: `Travel claims · ${find.label}`, rows: found })}>
             <FileSpreadsheet className="h-4 w-4" /><span className="hidden sm:inline">Excel</span>
           </button>
           {approvable.length > 0 && (

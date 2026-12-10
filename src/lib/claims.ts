@@ -1352,6 +1352,23 @@ export const useInbox = (enabled = true) => useQuery({
   queryKey: ['te_inbox'], enabled,
   queryFn: () => rpc<Array<{ id: string; month: string; part: number; status: string; number: string | null; total: number; name: string; ecode: string; submitted_at: string | null; waiting: boolean; days: number; first_day: string | null; last_day: string | null; km: number; modes: ModeCode[]; tickets: number; places: string[]; find: string; deputation: string | null; employee_id: string; cost_centre: string | null; route_from: string | null; route_to: string | null; travel: number; da: number; hotel: number; other: number; asks?: 'edit' | 'delete' | null }>>('te_inbox'),
 })
+/*
+  Every claim in the dates (null = all time), or one person's, read 1,000 at a time (te_0206; the user, 10 Dec:
+  Aneesh P B's download began mid-November, the list had only the newest 200). useInbox stays for the menu's count.
+*/
+export type InboxRow = NonNullable<ReturnType<typeof useInbox>['data']>[number]
+export const useInboxAll = (from: string | null, to: string | null, employee: string | null = null, enabled = true) => useQuery({
+  queryKey: ['te_inbox', 'all', from, to, employee], enabled,
+  queryFn: async () => {
+    const out: InboxRow[] = []
+    for (let at = 0; ; at += 1000) {
+      const { data, error } = await supabase.rpc('te_inbox_all', { p_from: from, p_to: to, p_employee: employee }).range(at, at + 999)
+      if (error) throw new Error(friendlyError(error))
+      out.push(...((data ?? []) as InboxRow[]))
+      if ((data ?? []).length < 1000) return out
+    }
+  },
+})
 export interface Summary {
   mine: { claimed: number; sent_back: number; pending: number; approved: number; paid: number; claims: number
     travel: number; da: number; hotel: number; other: number; days: number; tickets: number; km: number

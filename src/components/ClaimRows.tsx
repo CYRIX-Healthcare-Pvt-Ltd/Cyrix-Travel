@@ -112,7 +112,7 @@ export function useClaimFilter(key: string) {
       )}
     </div>
   )
-  return { test, bar, toggle, count, empty, label, active: !!q.trim() || !!from }
+  return { test, bar, toggle, count, empty, label, from, to, active: !!q.trim() || !!from }
 }
 
 /*

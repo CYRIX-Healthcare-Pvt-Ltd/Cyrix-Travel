@@ -6,8 +6,8 @@ import { exportApprovals } from '@/lib/exportApprovals'
 import { initialsOf } from '@/components/Avatar'
 import { useAsk } from '@/components/Ask'
 import { PageLoader } from '@/components/ui'
-import { useQuery } from '@tanstack/react-query'
-import { MODES, STATUS, claimName, dayRange, km, money, rideAmount, rpc, useClaimAction, useInbox } from '@/lib/claims'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { MODES, STATUS, claimName, dayRange, km, money, rideAmount, rpc, useClaimAction, useInboxAll, type ClaimData } from '@/lib/claims'
 import { TABS, useClaimsData } from '@/pages/Inbox'
 import { claimIssues } from '@/pages/ClaimPage'
 
@@ -24,7 +24,9 @@ export default function ApprovalPerson() {
   const here = useLocation()
   const fin = (here.state as { from?: string } | null)?.from === 'finance'
   const openClaim = (claim: string) => go(`/claim/${claim}`, fin ? { state: { from: 'finance', person: here.pathname + here.search, name: 'Back' } } : undefined)
-  const { data, isLoading } = useInbox()
+  // All the person's claims, not only among the newest 200 (te_0206); by employee code from Summary, everyone's.
+  const { data, isLoading } = useInboxAll(null, null, id && /^[0-9a-f-]{36}$/i.test(id) ? id : null)
+  const qc = useQueryClient()
   // The tab the person was opened from in Approvals.
   const asked = useSearchParams()[0].get('tab')
   const tab = TABS.find(([k]) => k === asked)?.[0] ?? 'waiting'
@@ -140,8 +142,16 @@ export default function ApprovalPerson() {
           <span className="text-right text-lg font-semibold text-ink-900">{money(sum('total'))}</span>
           {/* Excel small, Approve all beside it on one line (the user, 2 Dec). */}
           <div className="flex w-full gap-2 sm:w-auto">
-          <button type="button" className="btn-lift inline-flex items-center justify-center gap-2 rounded-lg border border-green-600/40 px-3 text-sm font-semibold text-green-700 hover:bg-green-50 h-10 shrink-0" disabled={!list.length}
-            onClick={() => void exportApprovals({ file: `${who.ecode} ${who.name} - Travel claims ${tabName}`, heading: `${who.name} (${who.ecode}) · Travel claims · ${tabName}`, rows: list, full })}>
+          <button type="button" className="btn-lift inline-flex items-center justify-center gap-2 rounded-lg border border-green-600/40 px-3 text-sm font-semibold text-green-700 hover:bg-green-50 h-10 shrink-0" disabled={!all.length}
+            onClick={async () => {
+              // Every claim of the person, approved or not, its status in its column (the user, 10 Dec).
+              const whole: Record<string, ClaimData | null> = { ...full }
+              const missing = all.filter(c => whole[c.id] === undefined).map(c => c.id)
+              for (let i = 0; i < missing.length; i += 6) await Promise.all(missing.slice(i, i + 6).map(async x => {
+                try { whole[x] = await qc.fetchQuery({ queryKey: ['te_claim', x], queryFn: () => rpc<ClaimData>('te_claim', { p_claim: x }), staleTime: 60_000 }) } catch { whole[x] = null }
+              }))
+              await exportApprovals({ file: `${who.ecode} ${who.name} - Travel claims`, heading: `${who.name} (${who.ecode}) · Travel claims`, rows: all, full: whole })
+            }}>
             <FileSpreadsheet className="h-4 w-4" /> Excel
           </button>
           {/* At the top, not under a hundred claims (the user, 27 Oct: "why approve all down? what if 100 entries?"). */}
