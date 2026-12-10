@@ -6,7 +6,7 @@ import { BadgeCheck, CalendarDays, ChevronRight, CornerUpLeft, FileSpreadsheet, 
 import Dialog from '@/components/Dialog'
 import MonthCalendar from '@/components/MonthCalendar'
 import { Alert, PageLoader, SortHeader, Spinner } from '@/components/ui'
-import { STATUS, inkVars, km, money, rpc, todayIso, useInbox } from '@/lib/claims'
+import { STATUS, inkVars, km, money, rpc, todayIso, useInboxAll } from '@/lib/claims'
 import { KIND_LOOK } from '@/pages/Summary'
 
 /*
@@ -58,10 +58,11 @@ export default function Finance() {
   const [stage, setStage] = useState<typeof STAGES[number]['key'] | null>(null)
   const [cq, setCq] = useState('')
   const [allClaims, setAllClaims] = useState(false)
-  const { data: inbox, isLoading: inboxLoading } = useInbox(stage !== null)
   const [saving, setSaving] = useState(false)
   const [fail, setFail] = useState<string | null>(null)
   const [from, to] = period === 'all' ? [null, null] : period === 'custom' ? custom : [firstOf(0), todayIso()]
+  // Every claim in the dates, not the newest 200 (te_0206; the user, 10 Dec).
+  const { data: inbox, isLoading: inboxLoading } = useInboxAll(from, to, null, stage !== null)
   const where = !from ? 'All time' : period === 'this' ? monthLong(from) : from === to ? dayLong(from) : `${dayLong(from)} – ${dayLong(to!)}`
   const { data, isLoading, error } = useQuery({ queryKey: ['te_finance', from, to], queryFn: () => rpc<FinanceData>('te_finance', { p_from: from, p_to: to }) })
 
