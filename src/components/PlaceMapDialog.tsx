@@ -47,7 +47,7 @@ export default function PlaceMapDialog({ place, title, onSave, onClose }: {
   useEffect(() => {
     let alive = true
     void (async () => {
-      const L = (await import('leaflet')).default
+      const L = (await import('@/lib/leaflet')).default
       if (!box.current || !alive) return
       const map = L.map(box.current).setView([place.lat, place.lng], 17)
       mapRef.current = map

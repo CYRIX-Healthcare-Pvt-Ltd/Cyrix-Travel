@@ -96,7 +96,7 @@ export function StartConfirm({ onStarted, onClose, end = false, day, restart = f
     if (!fix || morning) return
     let alive = true
     void (async () => {
-      const L = (await import('leaflet')).default
+      const L = (await import('@/lib/leaflet')).default
       if (!alive || !box.current) return
       mapRef.current?.remove()
       const map = L.map(box.current, { dragging: false, touchZoom: false, scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false, zoomControl: false })

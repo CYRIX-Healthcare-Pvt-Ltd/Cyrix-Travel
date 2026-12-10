@@ -77,7 +77,7 @@ export default function RouteMap({ days, rule, title, focus, onClose, shots, ban
     let map: import('leaflet').Map | null = null
     let alive = true
     void (async () => {
-      const L = (await import('leaflet')).default
+      const L = (await import('@/lib/leaflet')).default
       if (!box.current || !alive) return
       map = L.map(box.current)
       mapRef.current = map

@@ -130,7 +130,7 @@ export default function PlacePicker({ title, start, near, other, quick, photos, 
   const put = async (lat: number, lng: number, name?: string, move = true, fromLink?: string, byGps = false) => {
     linkName.current = fromLink
     gps.current = byGps
-    const L = (await import('leaflet')).default
+    const L = (await import('@/lib/leaflet')).default
     const map = mapRef.current
     if (!map) return
     const icon = L.divIcon({ className: '', html: '<div class="rm-pin" style="background:#E24B4A"><svg width="12" height="12" viewBox="0 0 24 24" fill="#fff"><circle cx="12" cy="12" r="6"/></svg></div>', iconSize: [26, 26], iconAnchor: [13, 13] })
@@ -156,7 +156,7 @@ export default function PlacePicker({ title, start, near, other, quick, photos, 
   useEffect(() => {
     let alive = true
     void (async () => {
-      const L = (await import('leaflet')).default
+      const L = (await import('@/lib/leaflet')).default
       if (!box.current || !alive) return
       /*
         Opened where the engineer is, anywhere in India (the user, 21 Oct: "this module is going to be used by

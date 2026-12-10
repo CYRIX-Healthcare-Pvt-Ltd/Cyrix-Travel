@@ -31,7 +31,7 @@ export default function App() {
     if (!session || !hasAccess) return
     const warm = () => {
       for (const page of [() => import('@/pages/ClaimPage'), () => import('@/pages/DayPage'), () => import('@/pages/Months'),
-        () => import('@/pages/Inbox'), () => import('@/pages/ApprovalPerson'), () => import('@/pages/MyPlaces'), () => import('leaflet')]) void page().catch(() => {})
+        () => import('@/pages/Inbox'), () => import('@/pages/ApprovalPerson'), () => import('@/pages/MyPlaces'), () => import('@/lib/leaflet')]) void page().catch(() => {})
     }
     const t = window.setTimeout(() => ('requestIdleCallback' in window ? window.requestIdleCallback(warm, { timeout: 5000 }) : warm()), 1500)
     return () => window.clearTimeout(t)
