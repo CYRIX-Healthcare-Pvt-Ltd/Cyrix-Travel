@@ -199,6 +199,10 @@ export interface Hotel {
   id: string; name: string | null; amount: number; occupancy: 'single' | 'double'; metro: boolean
   shared_ecode?: string | null; shared_name?: string | null
   note?: string | null; company_booking?: string | null; company_amount?: number | null
+  /** A stay of more nights on one bill (te_0207): the first night's id on every night, and the check-out date. */
+  stay_id?: string | null; stay_out?: string | null
+  /** In the day's form only: the stay's check-in and the bill's total, sent to te_save_day, which splits it over the nights. */
+  stay_in?: string | null; stay_total?: number | null
 }
 export interface Expense { id: string; category: string; description: string | null; amount: number }
 export interface Day {
@@ -393,6 +397,28 @@ export function hotelLimit(rule: Rule | undefined, h: Pick<Hotel, 'occupancy' | 
     : (h.occupancy === 'double' ? rule.hotel_in_double : rule.hotel_in_single)
   if (h.metro && rule.hotel_metro != null) return rule.hotel_metro
   return h.metro ? Math.round(base * (1 + metroPct / 100)) : base
+}
+/** A date so many days on ('2026-12-06', 2 → '2026-12-08'), and the nights between two dates. */
+export const addDay = (iso: string, n: number) => new Date(Date.parse(iso + 'T00:00:00Z') + n * 86400e3).toISOString().slice(0, 10)
+export const nightsBetween = (from: string, to: string) => Math.round((Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / 86400e3)
+/** Each night's share of a stay's total (te_0207): even, in paise, the last night taking what is left, as the server splits it. */
+export function stayShares(total: number, nights: number) {
+  const share = Math.round((total / nights) * 100) / 100
+  return Array.from({ length: nights }, (_, i) => (i < nights - 1 ? share : Math.round((total - share * (nights - 1)) * 100) / 100))
+}
+/*
+  The room stay of more nights a day's room is a night of (te_0207; the user, 10 Dec: "some may stay in 2 days and will get
+  bill only on check out"): its nights on the claim, which night this is, the stay's total and its check-out date.
+*/
+export function stayOf(days: Day[], h: Hotel | null | undefined) {
+  if (!h?.stay_id) return null
+  const nights = days.filter(x => x.hotel?.stay_id === h.stay_id).sort((a, b) => (a.day < b.day ? -1 : 1))
+  const first = nights.find(x => x.hotel!.id === h.stay_id)
+  if (!first || nights.length < 2) return null
+  return {
+    first, nights, n: nights.length, at: nights.findIndex(x => x.hotel!.id === h.id) + 1,
+    total: Math.round(nights.reduce((t, x) => t + Number(x.hotel!.amount), 0) * 100) / 100, out: h.stay_out ?? addDay(nights[nights.length - 1].day, 1),
+  }
 }
 /** Claimed km more than the map's road km plus the tolerance (10%, set by the admins). */
 export function kmOver(r: Pick<Ride, 'claimed_km' | 'map_km'>, tolerance: number) {
@@ -1072,7 +1098,9 @@ export async function readBill(file: Blob): Promise<{ amount: number | null; dat
   const route = routeIn(raw), stay = hotelIn(raw)
   const text = raw.replace(/[Oo](?=\d)/g, '0').replace(/(\d),(\d{3})(?!\d)/g, '$1$2')
   const lines = text.split('\n')
-  const figs = (s: string) => [...s.matchAll(/(\d{1,6}(?:\.\d{1,2})?)(?![\d/:])/g)].map(m => Number(m[1])).filter(n => n > 0 && n < 200000)
+  // A figure is a whole number on the bill, never the end of a longer one (the user, 10 Dec: Ivory Residency's bank
+  // account number 10520200010408 gave ₹10,408).
+  const figs = (s: string) => [...s.matchAll(/(?<!\d)(\d{1,6}(?:\.\d{1,2})?)(?![\d/:])/g)].map(m => Number(m[1])).filter(n => n > 0 && n < 200000)
   let amount: number | null = upi
   // The bill's own final line first — NET TOTAL, Grand total, Amount payable — then any line that says total (the
   // user, 6 Nov: a Kerala Sales Corporation tax invoice read ₹100.01, its first item, for a NET TOTAL of ₹175.00).
@@ -1080,7 +1108,7 @@ export async function readBill(file: Blob): Promise<{ amount: number | null; dat
   if (amount == null) for (const l of lines) if (/total|grand|net\s*(amt|amount|payable)/i.test(l)) { const n = figs(l); if (n.length) amount = Math.max(amount ?? 0, ...n) }
   if (amount == null) for (const l of lines) if (/amount|amt|fare|paid|payable|rs\.?|inr|₹/i.test(l)) { const n = figs(l); if (n.length) amount = Math.max(amount ?? 0, ...n) }
   if (amount == null) {
-    const paise = [...text.matchAll(/(\d{1,6})\.(\d{2})(?!\d)/g)].map(m => Number(m[1] + '.' + m[2])).filter(n => n > 0 && n < 200000)
+    const paise = [...text.matchAll(/(?<!\d)(\d{1,6})\.(\d{2})(?!\d)/g)].map(m => Number(m[1] + '.' + m[2])).filter(n => n > 0 && n < 200000)
     if (paise.length) amount = Math.max(...paise)
   }
   // A ₹ read as the amount's first digit (the user, 6 Nov: an app receipt's ₹371.00 read as 3371.00), off as the bill's ₹ figures show.
@@ -1088,11 +1116,11 @@ export async function readBill(file: Blob): Promise<{ amount: number | null; dat
   /*
     The amount in words ("Rupees one hundred and seventy five only"), which every tax invoice prints, settles it: the
     figure the words say, with its paise when a figure on the bill agrees, even where the total's own line was missed
-    or another figure looked bigger. Words read are words written, so it counts as read surely.
+    or another figure looked bigger. Words read are words written, so it counts as read surely; on a payment screen too.
   */
-  const said = upi == null ? amountInWords(text) : null
+  const said = amountInWords(text)
   if (said != null) {
-    const near = [...text.matchAll(/(\d{1,6}(?:\.\d{1,2})?)(?![\d/:])/g)].map(m => Number(m[1])).filter(n => Math.abs(n - said) < 1)
+    const near = [...text.matchAll(/(?<!\d)(\d{1,6}(?:\.\d{1,2})?)(?![\d/:])/g)].map(m => Number(m[1])).filter(n => Math.abs(n - said) < 1)
     amount = near.length ? near.sort((a, b) => Math.abs(a - said) - Math.abs(b - said))[0] : said
   }
   // A UPI payment's own number (its UPI transaction ID or UTR, 12 digits), else the bill's.
@@ -1121,22 +1149,38 @@ export async function readBill(file: Blob): Promise<{ amount: number | null; dat
   return { amount: said != null || sure(amount) ? amount : null, date: null, billno: billno && (/^N[A-Z]/.test(billno) || sure(billno)) ? billno : null, refs, route, stay, paidAt, words: (raw.match(/[A-Za-z]{3,}/g) ?? []).length }
 }
 /*
-  A bill's amount written in words, Indian style: "Rupees One Lakh Twenty Thousand Five Hundred and Seventy Five Only".
-  The number words after "rupees" are added up; a word the reader ran into the next one ("FIVEO!" for "FIVE ONLY") still
-  counts by its start, and the first word that is not a number ends it. Paise are left to the figures.
+  A bill's amount written in words, Indian style: "Rupees One Lakh Twenty Thousand Five Hundred and Seventy Five Only",
+  or with the words first, "One Thousand Six Hundred Eighty Rupees Only" (the user, 10 Dec: Ivory Residency's invoice).
+  The number words after "rupees" are added up, else the number words just before it; a word the reader ran into the
+  next one ("FIVEO!" for "FIVE ONLY") still counts by its start, and the first word that is not a number ends it. Paise
+  are left to the figures.
 */
 const ONES: Record<string, number> = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
   eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
   twenty: 20, thirty: 30, forty: 40, fourty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 }
 const SCALES: Record<string, number> = { hundred: 100, thousand: 1000, lakh: 100000, lakhs: 100000, lac: 100000, lacs: 100000, crore: 10000000, crores: 10000000 }
 const NUMBER_WORDS = Object.keys({ ...ONES, ...SCALES }).sort((a, b) => b.length - a.length)
+const numberWord = (raw: string) => NUMBER_WORDS.find(n => raw === n || (raw.startsWith(n) && raw.length - n.length <= 2))
+const wordList = (s: string) => s.toLowerCase().split(/[\s,-]+/).filter(Boolean)
 export function amountInWords(text: string): number | null {
-  const m = text.match(/\b(?:rupees|rupee|rs\.?|inr)\s+((?:[a-z]+[\s,-]*){1,16})/i)
-  if (!m) return null
+  for (const m of text.matchAll(/\b(?:rupees|rupee|rs\.?|inr)\s+((?:[a-z]+[\s,-]*){1,16})/gi)) {
+    const n = wordsToNumber(wordList(m[1]))
+    if (n != null) return n
+  }
+  for (const m of text.matchAll(/((?:[a-z]+[\s,-]+){1,16})rupees?\b/gi)) {
+    const ws = wordList(m[1])
+    let i = ws.length
+    while (i > 0 && (ws[i - 1] === 'and' || numberWord(ws[i - 1]))) i--
+    const n = wordsToNumber(ws.slice(i))
+    if (n != null) return n
+  }
+  return null
+}
+function wordsToNumber(list: string[]): number | null {
   let total = 0, part = 0, seen = false
-  for (const raw of m[1].toLowerCase().split(/[\s,-]+/).filter(Boolean)) {
+  for (const raw of list) {
     if (raw === 'and') continue
-    const w = NUMBER_WORDS.find(n => raw === n || (raw.startsWith(n) && raw.length - n.length <= 2))
+    const w = numberWord(raw)
     if (!w) break
     seen = true
     if (w in ONES) part += ONES[w]
@@ -1166,7 +1210,13 @@ const PAYMENT_SCREEN = /\bUPI\b|\bUTR\b|transaction\s*id|google\s*pay|\bG\s?Pay\
   TE-71's IRCTC ticket page, "Total Fare ₹358.60", was read as ₹8 — the payment screen's big figure looked for on it).
 */
 const OWN_TOTAL = /\b(?:total|base)\s*fare\b|\bIRCTC\b|\bPNR\b/i
-const isPayment = (raw: string) => PAYMENT_SCREEN.test(raw) && !OWN_TOTAL.test(raw)
+/*
+  A tax invoice is a bill, though it prints the seller's UPI ID with Paytm and Google Pay to be paid by (the user, 10 Dec:
+  Ivory Residency's ₹1,680 invoice was read as ₹10,408, the payment screen's big figure looked for on it). Known by what
+  only an invoice prints, its GSTIN, HSN and invoice number or date; a booking app's "Get GST/Tax Invoice" link is not one.
+*/
+const INVOICE = /invoice\s*(?:no\b|number|date)|\bGSTIN\b|\bHSN/i
+const isPayment = (raw: string) => PAYMENT_SCREEN.test(raw) && !OWN_TOTAL.test(raw) && !INVOICE.test(raw)
 // What the reader makes of a ₹ (or Rs, INR); a +91, a # or a masked account's XXXX before digits is not a sign.
 const RUPEE = /^(?:[₹RZFXT%¥&=<€£$]|rs\.?|inr)$/i
 function figureOf(w: OcrWord): { value: number; h: number; sure: number; signed: boolean } | null {
@@ -1218,7 +1268,7 @@ function rupeeDigit(amount: number, texts: string[]): number {
   if (!m) return amount
   const less = Number(m[1])
   const signed = texts.flatMap(t => [...t.matchAll(SIGNED)].map(x => Number(x[1])))
-  const once = texts.every(t => [...t.replace(/(\d),(\d{3})(?!\d)/g, '$1$2').matchAll(/(\d{1,6}(?:\.\d{1,2})?)(?![\d/:])/g)].filter(x => Number(x[1]) === amount).length <= 1)
+  const once = texts.every(t => [...t.replace(/(\d),(\d{3})(?!\d)/g, '$1$2').matchAll(/(?<!\d)(\d{1,6}(?:\.\d{1,2})?)(?![\d/:])/g)].filter(x => Number(x[1]) === amount).length <= 1)
   return signed.includes(less) && !signed.includes(amount) && once ? less : amount
 }
 /*

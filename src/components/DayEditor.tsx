@@ -30,7 +30,7 @@ import { hotelQueries, ticketQueries, type HotelStay, type TicketRoute } from '@
 import { useAuth } from '@/contexts/AuthContext'
 import {
   autoAfterBike, autoOver, DA_KINDS, DA_LOOKS, daKindsFor, isAurum, expenseIcon, expenseKinds, expenseRole, expenseTone, purposeLook, kmWay, autoDa, districtOf, MODES, daFor, hotelLimit, isBreakdown, km, kmCanReach, kmChanged, kmRange, money, monthName, needsBill, newId,
-  rpc, kmOutFromHome, areaOf, billMatches, billRead, companyOf, dayTotal, distanceKm, lookupPlace, outOfPolicy, rideAmount, roadKm, visitedPlaces, type ClaimData, type ReturnLeg, type Day, type DaKind, type ModeCode, type MoreTicket, type Place, type Ride, shortExtra, roadBand, mapBand, dayExtra, roadWhyPct, setRoadRules, walkFor } from '@/lib/claims'
+  rpc, kmOutFromHome, areaOf, billMatches, billRead, companyOf, dayTotal, distanceKm, lookupPlace, outOfPolicy, rideAmount, roadKm, visitedPlaces, type ClaimData, type ReturnLeg, type Day, type DaKind, type ModeCode, type MoreTicket, type Place, type Ride, shortExtra, roadBand, mapBand, dayExtra, roadWhyPct, setRoadRules, walkFor, stayOf, stayShares, addDay, nightsBetween } from '@/lib/claims'
 import { depOn, sameState } from '@/lib/deputation'
 import { dutyNear, dutyOn } from '@/lib/duty'
 
@@ -106,7 +106,11 @@ export default function DayEditor({ data, initial: raw, chosen = false, ready = 
   onClose: () => void
 }) {
   const qc = useQueryClient()
-  const initial = useMemo(() => withTickets(raw), [raw])
+  // A night of a stay opens with the stay's check-in and total (te_0207).
+  const initial = useMemo(() => {
+    const x = withTickets(raw), s = stayOf(data.days, x.hotel)
+    return s ? { ...x, hotel: { ...x.hotel!, stay_in: s.first.day, stay_total: s.total } } : x
+  }, [raw]) // eslint-disable-line react-hooks/exhaustive-deps
   const { employee } = useAuth()
   const ask = useAsk()
   const saved = data.days.some(x => x.id === initial.id)
@@ -247,6 +251,19 @@ export default function DayEditor({ data, initial: raw, chosen = false, ready = 
   }
   const over = Number(data.policy.bill_over ?? 300), metroPct = Number(data.policy.metro_extra_pct ?? 20), tol = Number(data.policy.km_tolerance_pct ?? 10)
   const outOfState = d.da_kind === 'out_state_stay'
+  /*
+    A room stay of more nights on one bill (te_0207; the user, 10 Dec: "is there any option to claim hotel bill that we can
+    mention from date?"), for the test logins first: Check-in and Check-out, the bill's total in Amount, shared over the
+    nights. Entered or changed on any day of it, the check-out day too; a room alone is this day's night.
+  */
+  const stays = isTestLogin(c.ecode)
+  const inDay = d.hotel?.stay_in ?? d.day, outDay = d.hotel?.stay_out ?? (d.day ? addDay(d.day, 1) : '')
+  const nights = d.hotel && d.day ? Math.max(1, nightsBetween(inDay, outDay)) : 1
+  const multi = !!d.hotel && (nights > 1 || inDay !== d.day)
+  const nightHere = !d.hotel || (d.day >= inDay && d.day < outDay)
+  const roomTotal = d.hotel ? (multi ? Number(d.hotel.stay_total ?? 0) : d.hotel.amount) : 0
+  // The stay's bill is on its first night; a new stay's on this card until it is saved.
+  const billOwner = d.hotel ? d.hotel.stay_id ?? d.hotel.id : ''
   // The day's purpose for its DA: a ride that gives DA, else the first (an office day has none).
   const dayPurpose = d.rides.find(r => r.purpose && !data.office_purposes.includes(r.purpose))?.purpose ?? d.rides.find(r => r.purpose)?.purpose ?? d.purpose
   // The approved deputation the day is inside (te_0075): its DA, the same for every grade.
@@ -552,7 +569,8 @@ export default function DayEditor({ data, initial: raw, chosen = false, ready = 
       .map(r => ({ name: '', lat: r.to_lat!, lng: r.to_lng! }))
     return ps.length ? ps : stops
   }, [d.rides, stops])
-  const stay = !!(d.hotel || d.room_by)
+  // A night here, not the check-out day of a stay entered on it (te_0207).
+  const stay = !!((d.hotel && nightHere) || d.room_by)
   const stopsKey = stops.map(p => `${p.lat.toFixed(3)},${p.lng.toFixed(3)}`).join('|') + (stay ? '|stay' : '')
   const depKey = (dep ? `|dep:${dep.state}:${dep.from_day}:${dep.to_day}` : '') + (dutyHere && duty ? `|duty:${duty.from_day}:${duty.to_day}` : '')
   const applied = useRef(saved || kept ? stopsKey + depKey : '')
@@ -837,10 +855,16 @@ export default function DayEditor({ data, initial: raw, chosen = false, ready = 
     if (needsBill('ride', r, over, rule) && !billed.has(r.id)) blockers.push({ text: `Attach the bill of ${n} · ${money(paid(r))}`, to })
     if (order && orderText && order.late.ride.id === r.id) blockers.push({ text: `Rides out of order: the ${orderText.late} photo is ${orderText.lateAt}, before ${orderText.early} at ${orderText.earlyAt}`, to })
   }
-  if (d.hotel && !d.room_by && (d.hotel.amount > 0 || companyOf(data.bills, d.hotel))) {
+  if (d.hotel && !d.room_by && (roomTotal > 0 || companyOf(data.bills, d.hotel))) {
     const to = 'hotel-' + d.hotel.id
     if (!d.hotel.note?.trim()) blockers.push({ text: 'Write the remarks of the room stay', to })
-    if (needsBill('hotel', d.hotel, over) && !billed.has(d.hotel.id)) blockers.push({ text: `Attach the room bill · ${money(d.hotel.amount)}`, to })
+    if (needsBill('hotel', { ...d.hotel, amount: roomTotal }, over) && !billed.has(billOwner)) blockers.push({ text: `Attach the room bill · ${money(roomTotal)}`, to })
+    // The stay's other nights (te_0207): not on a day with a room of its own, or a room a colleague claimed.
+    if (multi) for (let i = 0; i < nights; i++) {
+      const nt = addDay(inDay, i), other = nt === d.day ? null : data.days.find(x => x.day === nt)
+      if (other?.room_by) blockers.push({ text: `The room on ${shortDay(nt)} is already claimed by ${other.room_by.name}`, to })
+      else if (other?.hotel && (!d.hotel.stay_id || other.hotel.stay_id !== d.hotel.stay_id)) blockers.push({ text: `${shortDay(nt)} already has its own room stay: remove it there, or change the dates`, to })
+    }
   }
   for (const x of d.expenses) {
     const to = 'exp-' + x.id
@@ -906,7 +930,11 @@ export default function DayEditor({ data, initial: raw, chosen = false, ready = 
         continues_day: joined,
         da_auto: auto,
         dep_off: dep ? off : null,
-        hotel: d.hotel && (d.hotel.amount > 0 || companyOf(data.bills, d.hotel)) ? { ...d.hotel, shared_ecode: d.hotel.occupancy === 'double' ? d.hotel.shared_ecode ?? null : null } : null,
+        hotel: d.hotel && (roomTotal > 0 || companyOf(data.bills, d.hotel)) ? {
+          ...d.hotel, shared_ecode: d.hotel.occupancy === 'double' ? d.hotel.shared_ecode ?? null : null,
+          // A stay's dates and the bill's total, split over its nights by te_save_day (te_0207).
+          ...(multi ? { stay_in: inDay, stay_out: outDay, stay_total: roomTotal } : { stay_in: null, stay_out: null, stay_total: null }),
+        } : null,
       },
     })
     if (error) { setBusy(false); setErr(friendlyError(error)); return }
@@ -1438,19 +1466,42 @@ export default function DayEditor({ data, initial: raw, chosen = false, ready = 
             ) : (() => {
               const h = d.hotel!, limit = hotelLimit(rule, h, outOfState, metroPct)
               const setH = (p: Partial<typeof h>) => set({ hotel: { ...h, ...p } })
+              // The stay's dates or total changed (te_0207): this day's share of it, nothing on its check-out day.
+              const plan = (inD: string, outD: string, total: number) => {
+                const n = Math.max(1, nightsBetween(inD, outD))
+                if (n === 1 && inD === d.day) return { stay_in: null, stay_out: null, stay_total: null, amount: total }
+                return { stay_in: inD, stay_out: outD, stay_total: total, amount: d.day < outD && total ? stayShares(total, n)[nightsBetween(inD, d.day)] : 0 }
+              }
+              const setDates = (inD: string, outD: string) => setH(plan(inD, outD > inD ? outD : addDay(inD, 1), roomTotal))
+              const setTotal = (v: number) => setH(plan(inDay, outDay, v))
+              const perNight = multi && roomTotal ? stayShares(roomTotal, nights)[0] : h.amount
+              // The last check-out: the nights in this claim's month, none after today.
+              const nextMonth = new Date(Date.UTC(+c.month.slice(0, 4), +c.month.slice(5, 7), 1)).toISOString().slice(0, 10)
+              const outMax = [nextMonth, addDay(today, 1)].sort()[0]
               return (
                 <div id={'hotel-' + h.id} className="space-y-3 rounded-xl border border-ink-200 p-3">
                   <div className="flex items-end gap-2">
                     <label className="block min-w-0 flex-1"><span className="label">Stayed at</span>
                       <input className="input mt-1 h-11" value={h.name ?? ''} onChange={e => setH({ name: e.target.value })} placeholder="Lodge name, city" /></label>
-                    <button type="button" className="btn-icon mb-1.5 text-ink-400" aria-label="Remove room stay" onClick={() => set({ hotel: null })}><Trash2 className="h-4 w-4" /></button>
+                    <button type="button" className="btn-icon mb-1.5 text-ink-400" aria-label="Remove room stay" onClick={async () => {
+                      if (multi && nights > 1 && !(await ask.confirm({ title: 'Remove the room stay?', body: `Its ${nights} nights come off.`, yes: 'Remove', danger: true }))) return
+                      set({ hotel: null })
+                    }}><Trash2 className="h-4 w-4" /></button>
                   </div>
+                  {stays && d.day && (
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="block"><span className="label">Check-in</span>
+                        <input type="date" className="input mt-1 h-11" min={c.month.slice(0, 10)} max={d.day} value={inDay} onChange={e => { if (e.target.value) setDates(e.target.value, outDay) }} /></label>
+                      <label className="block"><span className="label">Check-out</span>
+                        <input type="date" className="input mt-1 h-11" min={inDay < d.day ? d.day : addDay(d.day, 1)} max={outMax} value={outDay} onChange={e => { if (e.target.value) setDates(inDay, e.target.value) }} /></label>
+                    </div>
+                  )}
                   <div className="grid grid-cols-2 gap-2">
-                    <label className="block"><span className="label">Amount</span>
+                    <label className="block"><span className="label">{multi ? `Amount · ${nights} night${nights > 1 ? 's' : ''}` : 'Amount'}</span>
                       <span className="relative mt-1 block">
                         <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-ink-400">₹</span>
-                        <input type="number" inputMode="decimal" min={0} className="input h-11 pl-7 pr-7" value={h.amount || ''} placeholder="from bill" onChange={e => setH({ amount: Number(e.target.value) })} />
-                        <BillHint value={h.amount} read={billRead(data.bills, h.id)} />
+                        <input type="number" inputMode="decimal" min={0} className="input h-11 pl-7 pr-7" value={roomTotal || ''} placeholder="from bill" onChange={e => setTotal(Number(e.target.value))} />
+                        <BillHint value={roomTotal} read={billRead(data.bills, billOwner)} />
                       </span></label>
                     <div><span className="label">Room</span>
                       <div className="mt-1 grid h-11 grid-cols-2 overflow-hidden rounded-lg border border-ink-200">
@@ -1481,10 +1532,11 @@ export default function DayEditor({ data, initial: raw, chosen = false, ready = 
                     </div>
                   )}
                   <div className="flex items-center justify-between gap-2">
-                    <span className={`text-xs ${limit != null && h.amount > limit ? 'font-semibold text-amber-800' : 'text-ink-500'}`}>
-                      {limit == null ? '' : h.amount > limit ? `Over the ${money(limit)} limit — needs approval` : `Limit ${money(limit)}`}
+                    <span className={`text-xs ${limit != null && perNight > limit ? 'font-semibold text-amber-800' : 'text-ink-500'}`}>
+                      {limit == null ? '' : multi ? (perNight > limit ? `${money(perNight)} a night, over the ${money(limit)} limit — needs approval` : `${money(perNight)} a night · limit ${money(limit)}`)
+                        : h.amount > limit ? `Over the ${money(limit)} limit — needs approval` : `Limit ${money(limit)}`}
                     </span>
-                    <BillButton compact large fills empty={!h.amount} claimId={c.id} kind="hotel" ownerId={h.id} bills={data.bills} editable needed={needsBill('hotel', h, over)} claimed={h.amount || null} onRead={a => { if (!h.amount) setH({ amount: a }) }} onStay={st => void fillFromVoucher(st)} onChange={refresh} />
+                    <BillButton compact large fills empty={!roomTotal} claimId={c.id} kind="hotel" ownerId={billOwner} bills={data.bills} editable needed={needsBill('hotel', { ...h, amount: roomTotal }, over)} claimed={roomTotal || null} onRead={a => { if (!roomTotal) setTotal(a) }} onStay={st => void fillFromVoucher(st)} onChange={refresh} />
                   </div>
                 </div>
               )

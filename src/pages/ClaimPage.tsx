@@ -24,7 +24,7 @@ import { Alert, PageLoader, Spinner } from '@/components/ui'
 import {
   DA_KINDS, DA_RANK, isAurum, MODES, billMatches, billRead, kmChanged, companyOf, distanceKm, expenseIcon, outOfPolicy, policyNote, STATUS, todayIso, dayName, dayTotal, hotelLimit, km, kmOver, money, monthName, needsBill, ticketVisited, rideAmount,
   useClaim, useClaimAction, type ClaimData, type Day, type ModeCode, type Ride, type SharedRide, shortExtra, dayExtra, roadWhyPct, setRoadRules,
-  autoAfterBike, autoOver,
+  autoAfterBike, autoOver, stayOf,
 } from '@/lib/claims'
 
 /*
@@ -791,16 +791,19 @@ function DayCard({ d, data, tripDay, tol, over, onEdit, onMap, onMapDays, onDele
           })}
           {d.hotel && !d.room_by && (() => {
             const limit = hotelLimit(rule, d.hotel, outOfState, Number(data.policy.metro_extra_pct ?? 20))
+            // A night of a longer stay (te_0207): which night it is, and the one bill on its first night, for the whole stay.
+            const st = stayOf(data.days, d.hotel), later = !!st && st.at > 1
             return (
               <div id={'bill-' + d.hotel.id} className={row + mark(d.hotel.id)} style={lit(d.hotel.id, '#7C3AED')}>
-                <span className={name}>{(() => { const t = `${d.hotel.name || 'Room stay'} · ${d.hotel.occupancy}${d.hotel.shared_name ? ` · with ${d.hotel.shared_name}` : ''}`; return lead(BedDouble, 'text-violet-600', 'Room', 'bg-violet-100 text-violet-900', t, t) })()}</span>
+                <span className={name}>{(() => { const t = `${d.hotel.name || 'Room stay'} · ${d.hotel.occupancy}${d.hotel.shared_name ? ` · with ${d.hotel.shared_name}` : ''}${st ? ` · night ${st.at} of ${st.n}` : ''}`; return lead(BedDouble, 'text-violet-600', 'Room', 'bg-violet-100 text-violet-900', t, t) })()}</span>
                 <span className={billCell}>
-                  <BillButton compact claimId={c.id} kind="hotel" ownerId={d.hotel.id} bills={data.bills} editable={c.can_edit} needed claimed={d.hotel.amount} onChange={onBills} />
+                  {later ? <span className="text-xs text-ink-500">Bill on {shortDay(st!.first.day)}</span>
+                    : <BillButton compact claimId={c.id} kind="hotel" ownerId={d.hotel.id} bills={data.bills} editable={c.can_edit} needed claimed={st ? st.total : d.hotel.amount} onChange={onBills} />}
                 </span>
                 {amt(d.hotel.id, d.hotel.amount, limit != null && d.hotel.amount > limit ? 'text-amber-700' : 'text-ink-900', amtAt)}
                 {pen({ kind: 'hotel', id: d.hotel.id, label: d.hotel.name || 'Room stay', unit: '₹', value: d.hotel.amount, amount: d.hotel.amount }, penAt())}
                 {d.hotel.note && <span className="col-span-full flex items-start gap-1.5 pl-1 text-xs text-ink-600"><MessageSquare className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ink-400" />{d.hotel.note}</span>}
-                {(() => { const co = companyOf(data.bills, d.hotel!); return co && <span className="col-span-full flex items-center gap-1.5 pl-1 text-xs font-semibold text-sky-800"><Building2 className="h-3.5 w-3.5" />Booked by company · {money(co.net)} · {co.booking_id}</span> })()}
+                {(() => { const co = companyOf(data.bills, d.hotel!); return co && <span className="col-span-full flex items-center gap-1.5 pl-1 text-xs font-semibold text-sky-800"><Building2 className="h-3.5 w-3.5" />Booked by company · {later ? `on the ${shortDay(st!.first.day)} bill` : money(co.net)} · {co.booking_id}</span> })()}
               </div>
             )
           })()}
@@ -1104,19 +1107,25 @@ export function claimObservations(data: ClaimData): Obs[] {
     if (d.hotel && !d.room_by) {
       const lim = hotelLimit(rule, d.hotel, d.da_kind === 'out_state_stay', metro)
       if (lim != null && d.hotel.amount > lim) items.push({ kind: 'hotel', day, to: d.hotel.id, detail: `${money(d.hotel.amount)} against a limit of ${money(lim)}` })
-      if (needsBill('hotel', d.hotel, over) && !billed.has(d.hotel.id)) items.push({ kind: 'nobill', day, to: d.hotel.id, detail: 'Hotel night' })
-      const hc = companyOf(data.bills, d.hotel)
-      if (hc) {
-        items.push({ kind: 'company', day, to: d.hotel.id, detail: `Room stay · ${hc.booking_id} · ${money(hc.net)} not claimed` })
-        const from = hc.card?.travel_date, to = hc.card?.end_date
-        if (from && (d.day < from || (to ? d.day >= to : d.day !== from))) items.push({ kind: 'cdate', day, to: d.hotel.id, detail: `Room stay · booked ${dn(from)}${to ? ' – ' + dn(to) : ''}, claimed on ${day}` })
+      // A stay of more nights (te_0207): its bill and booking are judged once, on its first night, against the stay's total.
+      const st = stayOf(data.days, d.hotel)
+      if (!st || st.at === 1) {
+        const whole = st ? st.total : d.hotel.amount, what = st ? `Room stay ${dn(st.first.day)} – ${dn(st.out)}` : 'Room stay'
+        if (needsBill('hotel', { ...d.hotel, amount: whole }, over) && !billed.has(d.hotel.id)) items.push({ kind: 'nobill', day, to: d.hotel.id, detail: st ? what : 'Hotel night' })
+        const hc = companyOf(data.bills, d.hotel)
+        if (hc) {
+          items.push({ kind: 'company', day, to: d.hotel.id, detail: `${what} · ${hc.booking_id} · ${money(hc.net)} not claimed` })
+          const from = hc.card?.travel_date, to = hc.card?.end_date
+          if (from && (st ? from !== st.first.day || (!!to && to !== st.out) : d.day < from || (to ? d.day >= to : d.day !== from)))
+            items.push({ kind: 'cdate', day, to: d.hotel.id, detail: `${what} · booked ${dn(from)}${to ? ' – ' + dn(to) : ''}${st ? '' : `, claimed on ${day}`}` })
+        }
+        const hr = billRead(data.bills, d.hotel.id)
+        if (nb(d.hotel.id)) items.push({ kind: 'notbill', day, to: d.hotel.id, detail: `${what} · the photo shows no bill` })
+        if (hr != null && !billMatches(hr, whole)) items.push({ kind: 'billdiff', day, to: d.hotel.id, detail: `${what} · claimed ${money(whole)}, the bill reads ${money(hr)}` })
+        if (unread(d.hotel.id) && whole > 0) items.push({ kind: 'unread', day, to: d.hotel.id, detail: `${what} · ${money(whole)} claimed — the bill's amount could not be read; open it and compare` })
+        const hk = keyed(d.hotel.id)
+        if (hk != null && whole > 0) items.push({ kind: 'typed', day, to: d.hotel.id, detail: `${what} · ${keyedText(whole, hk)}` })
       }
-      const hr = billRead(data.bills, d.hotel.id)
-      if (nb(d.hotel.id)) items.push({ kind: 'notbill', day, to: d.hotel.id, detail: 'Room stay · the photo shows no bill' })
-      if (hr != null && !billMatches(hr, d.hotel.amount)) items.push({ kind: 'billdiff', day, to: d.hotel.id, detail: `Room stay · claimed ${money(d.hotel.amount)}, the bill reads ${money(hr)}` })
-      if (unread(d.hotel.id) && d.hotel.amount > 0) items.push({ kind: 'unread', day, to: d.hotel.id, detail: `Room stay · ${money(d.hotel.amount)} claimed — the bill's amount could not be read; open it and compare` })
-      const hk = keyed(d.hotel.id)
-      if (hk != null && d.hotel.amount > 0) items.push({ kind: 'typed', day, to: d.hotel.id, detail: `Room stay · ${keyedText(d.hotel.amount, hk)}` })
     }
     /*
       Aurum (te_0123; Domestic Travel Policy A1/A4): per diem is for a trip over 24 hours, a day trip with no night away
@@ -1326,7 +1335,9 @@ function missingBills(data: ClaimData, over: number): Array<{ id: string; label:
   for (const d of data.days) {
     const dn = new Date(d.day + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
     for (const r of d.rides) if (needsBill('ride', r, over, rule) && !billed.has(r.id)) out.push({ id: r.id, label: `${dn} · ${MODES[r.mode].label} ride ${short(r.from_name)} → ${short(r.to_name)} · ${money(rideAmount(r, rule))}` })
-    if (d.hotel && !d.room_by && !billed.has(d.hotel.id)) out.push({ id: d.hotel.id, label: `${dn} · Room stay ${d.hotel.name ?? ''} · ${money(d.hotel.amount)}` })
+    // A stay of more nights (te_0207): its one bill, on the first night, for the stay's total.
+    const st = stayOf(data.days, d.hotel)
+    if (d.hotel && !d.room_by && !billed.has(d.hotel.id) && (!st || st.at === 1)) out.push({ id: d.hotel.id, label: st ? `${dn} – ${shortDay(st.out)} · Room stay ${d.hotel.name ?? ''} · ${money(st.total)}` : `${dn} · Room stay ${d.hotel.name ?? ''} · ${money(d.hotel.amount)}` })
     for (const x of d.expenses) if (needsBill('expense', x, over) && !billed.has(x.id)) out.push({ id: x.id, label: `${dn} · ${x.category} · ${money(x.amount)}` })
   }
   return out
