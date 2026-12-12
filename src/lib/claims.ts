@@ -507,7 +507,8 @@ export const roadBand = (r: Pick<Ride, 'route_alts' | 'from_lat' | 'from_lng' | 
   const k = keptKms(r)
   if (!k.length) return null
   const shown = roadsShown(k.map(km => ({ km }))).map(x => x.km)
-  const lo = Math.min(...shown)
+  // Never above the map's own km: a map shorter than every Google road kept (2.8 against 3.2) asked for "3.2 km to 3.2 km" (12 Dec).
+  const lo = Math.min(...shown, r.map_km != null && r.map_km > 0 ? r.map_km : Infinity)
   return { lo, hi: Math.max(lo, r.map_km ?? k[0]) }
 }
 /** Google's own road km for the ride: the first it gave (kept), or the one kept when another was picked. */
