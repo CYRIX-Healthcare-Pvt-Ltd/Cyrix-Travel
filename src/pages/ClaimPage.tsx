@@ -930,6 +930,8 @@ export const OBS = {
   farhome:  { title: 'Away from home state', level: 'approve', icon: MapPinOff, group: 'home' },
   depout:   { title: 'Deputation DA outside its dates', level: 'approve', icon: BriefcaseBusiness, group: 'policy' },
   month:    { title: 'Over the monthly limit',   level: 'check',   icon: CalendarRange, group: 'km' },
+  // Own bike or car over the policy's two-way km on a day (the user, 12 Dec): red for the manager and the Travel Desk only.
+  twoway:   { title: 'Over the two-way km limit', level: 'approve', icon: Gauge, group: 'km' },
   changed:  { title: 'Changed by an approver',   level: 'info',    icon: PencilLine, group: 'changes' },
   visit:    { title: 'Ticket visited before',    level: 'info',    icon: TicketIcon, group: 'tickets' },
 } as const
@@ -1230,6 +1232,16 @@ export function claimObservations(data: ClaimData): Obs[] {
   }
   if (rule.bike_km_month && data.km_month.bike > rule.bike_km_month) items.push({ kind: 'month', detail: `Bike ${km(data.km_month.bike)} this month, over ${rule.bike_km_month} km` })
   if (rule.car_km_month && data.km_month.car > rule.car_km_month) items.push({ kind: 'month', detail: `Car ${km(data.km_month.car)} this month, over ${rule.car_km_month} km` })
+  /*
+    Policy: a two-way trip over 250 km by car or 170 km by bike is not by own vehicle without the manager's approval
+    (the user, 12 Dec: "red observation for manager and travel desk not for coordinator"). The day's own-vehicle km of
+    each, against its limit; the coordinator and the person do not see it.
+  */
+  if (data.claim.is_manager || data.claim.is_desk) for (const d of data.days) for (const [mode, cap] of TWO_WAY) {
+    const rs = d.rides.filter(r => r.mode === mode)
+    const total = rs.reduce((t, r) => t + Number(r.claimed_km ?? r.map_km ?? 0), 0)
+    if (total > cap) items.push({ kind: 'twoway', day: dn(d.day), to: rs[0].id, detail: `${MODES[mode].label} ${km(total)} on the day, over ${cap} km two-way` })
+  }
   // Each auto ride past the month's auto limit: red, with the reason written (the user, 26 Nov).
   const autoCap = Number(data.policy.auto_month ?? 1000)
   const autoElse = Math.max(0, data.km_month.auto - data.days.reduce((t, x) => t + x.rides.reduce((u, r) => u + (r.mode === 'auto' ? r.fare ?? 0 : 0), 0), 0))
@@ -1242,6 +1254,8 @@ export function claimObservations(data: ClaimData): Obs[] {
   // Day started and ended, away from home, late night: the manager's, not the Travel Desk's (the user, 10 Nov).
   return deskOnly(data.claim) ? items.filter(i => OBS[i.kind].group !== 'start') : items
 }
+/** The policy's two-way km by own vehicle, over which the manager approves (the user, 12 Dec). */
+const TWO_WAY: Array<['bike' | 'car', number]> = [['car', 250], ['bike', 170]]
 /** The Travel Desk looking at somebody else's claim, not as that person's manager. */
 export const deskOnly = (c: { is_desk: boolean; is_manager: boolean; mine: boolean }) => c.is_desk && !c.is_manager && !c.mine
 /** What keeps a claim out of Approve all: each kind to approve or check, once ("Not in grade policy", "Bill missing"). */
@@ -1256,7 +1270,7 @@ function Observations({ data, onGo }: { data: ClaimData; onGo: (id: string) => v
   const past = !['draft', 'with_manager', 'returned'].includes(data.claim.status)
   const lv = LEVEL
   // Auto after bike and over the auto limit stay red at every step (the user, 20 Nov).
-  const lvOf = (i: Obs): keyof typeof LEVEL => past && OBS[i.kind].level === 'approve' && i.kind !== 'autobike' && i.kind !== 'autoover' && i.kind !== 'startskip' ? 'passed' : OBS[i.kind].level
+  const lvOf = (i: Obs): keyof typeof LEVEL => past && OBS[i.kind].level === 'approve' && i.kind !== 'autobike' && i.kind !== 'autoover' && i.kind !== 'startskip' && i.kind !== 'twoway' ? 'passed' : OBS[i.kind].level
   const items = claimObservations(data)
   if (!items.length) return data.days.length ? <p className="text-sm text-green-800"><Check className="mr-1 inline h-4 w-4" />Nothing to look at twice on this claim.</p> : null
 
