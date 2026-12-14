@@ -49,7 +49,7 @@ their settings live in Supabase, not here.
 
 ## Database
 
-Migrations are in `supabase/migrations` (`te_0001` … `te_0201` as of 8 Dec 2026), applied by
+Migrations are in `supabase/migrations` (`te_0001` … `te_0212` as of 14 Dec 2026), applied by
 hand one at a time, in order. `te_0001`–`te_0011` built the first,
 trip-tracking design; `te_0012` replaced it with claims by the day and left the
 old `travel_*` tables in place, unread. Every write goes through a `te_*`
@@ -73,6 +73,11 @@ Travel Desk's and admins').
 | te_0079, te_0112, te_0130, te_0140–te_0149, te_0161–te_0166, te_0171, te_0185, te_0191, te_0194–te_0196 | Km: the desk's km, route screenshots, km bands, Google's roads and longer-road reasons; the km vs map card (this month, 100 km minimum, four bands against the 10% limit) and claim amounts in SW Admin |
 | te_0095, te_0098–te_0101, te_0111, te_0114–te_0119, te_0136–te_0139 | Reports for SW Admin, policy history, live usage, the Travel Desk's live view and the watch log |
 | te_0126–te_0128, te_0132, te_0138 | Advances by name, cost centre and manager mail; mail copies |
+| te_0202–te_0203 | Bill duplicates: removed rows and a left-behind row no longer block the same bill |
+| te_0204 | Aurum's 100 km is a radius from home, not road km |
+| te_0205–te_0206, te_0210–te_0211 | Speed: the To approve list and summary, every claim in the dates on Approvals and Finance lists (not the newest 200), SW Admin's Watch and Km vs map reports |
+| te_0207–te_0209 | Room stay over several nights: check-in and check-out on any night, the bill split over the nights, staying DA on added nights but not on the check-out day |
+| te_0212 | Bills added up per item; a bill that reads under half its amount is read again by AI (KPI's `travel-bill-read`, every 10 minutes) |
 | te_0158, te_0183 | Feedback by voice; SW Admin replies, shown under Your last feedback with a red count on the mic |
 
 ## Deploy
@@ -173,6 +178,13 @@ beside each one carries the reasoning.
 | Approvals | `/approvals`, `/approvals/person/:id` | managers, coordinators, Travel Desk |
 | Bookings | `/bookings` | Travel Desk, admins |
 | Policy | `/policy` | SW Admin, ACC_ADMIN |
+
+**Km checks and maps** (since 10–12 Dec 2026): own bike over 170 km or car over
+250 km in a day is a red observation for the manager and the Travel Desk
+only; km typed for a ride never has a minimum above the map's own km. Every
+map loads Leaflet through `src/lib/leaflet.ts`, which mends a zoom error in
+Leaflet 1.9.4. Errors from localhost and the office network are not reported
+to Ops.
 
 **The shared Cyra frame** (since 5 Dec 2026): the Cyra mark top left, the side menu (expanded, collapsed or open on hover, remembered in `cyrix.nav`), the theme shared through `cyrix.theme` and the Ctrl+K app switcher, the same in every Cyrix app. Here it is `src/components/AppFrame.tsx`, `CyraMark.tsx` and `components/kit/*`. Change it in every app together; see the [nav kit](https://github.com/CYRIX-Healthcare-Pvt-Ltd/cyrix-platform/blob/main/docs/NAV-KIT.md).
 
