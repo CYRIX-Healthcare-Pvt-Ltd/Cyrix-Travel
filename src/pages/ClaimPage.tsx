@@ -22,7 +22,7 @@ import AdjustDialog, { type AdjustTarget } from '@/components/AdjustDialog'
 import Budget, { advanceLine, budgetLines, monthLong } from '@/components/Budget'
 import { Alert, PageLoader, Spinner } from '@/components/ui'
 import {
-  DA_KINDS, DA_RANK, isAurum, MODES, billMatches, billRead, kmChanged, companyOf, distanceKm, expenseIcon, outOfPolicy, policyNote, STATUS, todayIso, dayName, dayTotal, hotelLimit, km, kmOver, money, monthName, needsBill, ticketVisited, rideAmount,
+  DA_KINDS, DA_RANK, isAurum, MODES, billMatches, billRead, billReadWords, kmChanged, companyOf, distanceKm, expenseIcon, outOfPolicy, policyNote, STATUS, todayIso, dayName, dayTotal, hotelLimit, km, kmOver, money, monthName, needsBill, ticketVisited, rideAmount,
   useClaim, useClaimAction, type ClaimData, type Day, type ModeCode, type Ride, type SharedRide, shortExtra, dayExtra, roadWhyPct, setRoadRules,
   autoAfterBike, autoOver, stayOf,
 } from '@/lib/claims'
@@ -1075,7 +1075,7 @@ export function claimObservations(data: ClaimData): Obs[] {
         if (r.fare > usual * 1.4) items.push({ kind: 'autofare', day, to: r.id, detail: `${leg} · ${money(r.fare)} for ${km(r.map_km)} · ${r.auto_norm.from === 'nearby' ? 'around here' : 'the usual fare is'} about ${money(Math.round(usual / 5) * 5)}` })
       }
       if (nb(r.id)) items.push({ kind: 'notbill', day, to: r.id, detail: `${leg} · the photo shows no bill` })
-      if (read != null && !billMatches(read, r.fare ?? 0)) items.push({ kind: 'billdiff', day, to: r.id, detail: `${leg} · claimed ${money(r.fare)}, the bill reads ${money(read)}` })
+      if (read != null && !billMatches(read, r.fare ?? 0)) items.push({ kind: 'billdiff', day, to: r.id, detail: `${leg} · claimed ${money(r.fare)}, ${billReadWords(data.bills, r.id)} ${money(read)}` })
       // A bill whose amount the reader was not sure of (a dark GPay screenshot, a handwritten bill): said, so it is opened (the user, 22 Oct: typed 650, GPay showed 500).
       if (unread(r.id) && (r.fare ?? 0) > 0) items.push({ kind: 'unread', day, to: r.id, detail: `${leg} · ${money(r.fare)} claimed — the bill's amount could not be read; open it and compare` })
       const rk = m.perKm ? null : keyed(r.id)
@@ -1123,7 +1123,7 @@ export function claimObservations(data: ClaimData): Obs[] {
         }
         const hr = billRead(data.bills, d.hotel.id)
         if (nb(d.hotel.id)) items.push({ kind: 'notbill', day, to: d.hotel.id, detail: `${what} · the photo shows no bill` })
-        if (hr != null && !billMatches(hr, whole)) items.push({ kind: 'billdiff', day, to: d.hotel.id, detail: `${what} · claimed ${money(whole)}, the bill reads ${money(hr)}` })
+        if (hr != null && !billMatches(hr, whole)) items.push({ kind: 'billdiff', day, to: d.hotel.id, detail: `${what} · claimed ${money(whole)}, ${billReadWords(data.bills, d.hotel.id)} ${money(hr)}` })
         if (unread(d.hotel.id) && whole > 0) items.push({ kind: 'unread', day, to: d.hotel.id, detail: `${what} · ${money(whole)} claimed — the bill's amount could not be read; open it and compare` })
         const hk = keyed(d.hotel.id)
         if (hk != null && whole > 0) items.push({ kind: 'typed', day, to: d.hotel.id, detail: `${what} · ${keyedText(whole, hk)}` })
@@ -1191,7 +1191,7 @@ export function claimObservations(data: ClaimData): Obs[] {
     for (const x of d.expenses) {
       const xr = billRead(data.bills, x.id)
       if (nb(x.id)) items.push({ kind: 'notbill', day, to: x.id, detail: `${x.category} · the photo shows no bill` })
-      if (xr != null && !billMatches(xr, x.amount)) items.push({ kind: 'billdiff', day, to: x.id, detail: `${x.category} · claimed ${money(x.amount)}, the bill reads ${money(xr)}` })
+      if (xr != null && !billMatches(xr, x.amount)) items.push({ kind: 'billdiff', day, to: x.id, detail: `${x.category} · claimed ${money(x.amount)}, ${billReadWords(data.bills, x.id)} ${money(xr)}` })
       if (unread(x.id) && x.amount > 0) items.push({ kind: 'unread', day, to: x.id, detail: `${x.category} · ${money(x.amount)} claimed — the bill's amount could not be read; open it and compare` })
       const xk = keyed(x.id)
       if (xk != null && x.amount > 0) items.push({ kind: 'typed', day, to: x.id, detail: `${x.category} · ${keyedText(x.amount, xk)}` })

@@ -1319,11 +1319,27 @@ export function rupeeAsDigit(read: number, claimed: number) {
 export function billMatches(amount: number | null | undefined, claimed: number | null | undefined) {
   return amount != null && claimed != null && (Math.abs(amount - claimed) <= 1 || rupeeAsDigit(amount, claimed))
 }
-/** The amount read off the last bill of a ride, hotel night or expense that could be read. */
-export function billRead(bills: Bill[], ownerId: string): number | null {
-  const read = bills.filter(b => b.owner_kind !== 'report' && b.owner_id === ownerId && b.ocr_amount != null && !b.not_bill)
-  return read.length ? Number(read[read.length - 1].ocr_amount) : null
+/**
+  What the bills of a ride, room stay or expense say together (te_0212; the user, 14 Dec: Siva's two bus tickets, ₹126
+  and ₹71, are his ₹197 ride, not a ₹71 bill under it). A photo of the same bill again on the item counts once.
+  typed: the amounts the person typed from bills that could not be read count too.
+*/
+export function billsTogether(bills: Bill[], ownerId: string, typed = false): { amount: number | null; n: number } {
+  const counted: Array<{ a: number; twin: boolean }> = []
+  for (const b of bills) {
+    if (b.owner_kind === 'report' || b.owner_id !== ownerId || b.not_bill) continue
+    const a = b.ocr_amount != null ? Number(b.ocr_amount) : typed && b.typed_amount != null ? Number(b.typed_amount) : null
+    if (a == null) continue
+    const twin = b.twin_owner === ownerId
+    if (twin && counted.some(x => x.twin && Math.abs(x.a - a) <= 1)) continue
+    counted.push({ a, twin })
+  }
+  return { amount: counted.length ? Math.round(counted.reduce((t, x) => t + x.a, 0) * 100) / 100 : null, n: counted.length }
 }
+/** The amount read off the bills of a ride, hotel night or expense, added up. */
+export const billRead = (bills: Bill[], ownerId: string): number | null => billsTogether(bills, ownerId).amount
+/** "the bill reads" or "its 2 bills read", as many as were read. */
+export const billReadWords = (bills: Bill[], ownerId: string) => { const n = billsTogether(bills, ownerId).n; return n > 1 ? `its ${n} bills read` : 'the bill reads' }
 /** A mode the grade's policy does not give (a car below MM3, a flight, a taxi…): it needs prior approval. */
 export function outOfPolicy(mode: ModeCode, rule: Rule | undefined, vehicles?: VehicleSpan[], day?: string) {
   if (day && vehicles?.some(v => v.mode === mode && day >= v.from_day && day <= v.to_day)) return false

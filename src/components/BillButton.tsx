@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Camera, Copy, FileText, Paperclip, PencilLine, Sparkles, TriangleAlert, X } from 'lucide-react'
 import { Spinner } from '@/components/ui'
-import { billMatches, billSays, billUrl, inkVars, readBill, rupeeAsDigit, typeBillAmount, uploadBill, money, type Bill, type ModeCode } from '@/lib/claims'
+import { billMatches, billSays, billsTogether, billUrl, inkVars, readBill, rupeeAsDigit, typeBillAmount, uploadBill, money, type Bill, type ModeCode } from '@/lib/claims'
 import type { HotelStay, TicketRoute } from '@/lib/ticket'
 import { supabase } from '@/lib/supabase'
 import BillView from '@/components/BillView'
@@ -79,6 +79,8 @@ export default function BillButton({ claimId, kind, ownerId, bills, needed, edit
   const [busy, setBusy] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const mine = bills.filter(b => b.owner_kind !== 'report' && b.owner_id === ownerId)
+  // Two or more bills on one item are set against the claim together (te_0212: two bus tickets for one ride).
+  const together = billsTogether(bills, ownerId, true)
   const sparked = fills && !mine.length && !busy
   /*
     A bill the reader could not read, on a line with no amount yet: the amount is asked for there and then and fills the
@@ -191,7 +193,7 @@ export default function BillButton({ claimId, kind, ownerId, bills, needed, edit
       {part !== 'attach' && mine.map(b => {
         // Read, or typed by the person (a pencil); a ₹ read as a first digit is the amount claimed.
         const { amount: read, typed } = b.not_bill ? { amount: null, typed: false } : billSays(b)
-        const off = read != null && claimed != null && !billMatches(read, claimed)
+        const off = read != null && claimed != null && (together.n > 1 ? !billMatches(together.amount, claimed) : !billMatches(read, claimed))
         const shown = read != null && claimed != null && !off && rupeeAsDigit(read, claimed) ? claimed : read
         return (
           <span key={b.id} className="inline-flex items-center">
