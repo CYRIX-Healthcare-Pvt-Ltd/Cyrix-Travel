@@ -1127,7 +1127,7 @@ export async function readBill(file: Blob): Promise<{ amount: number | null; dat
   // A UPI payment's own number (its UPI transaction ID or UTR, 12 digits), else the bill's.
   const um = isPayment(raw) ? text.match(/(?:UPI\s*(?:transaction|txn|ref(?:erence)?)\s*(?:id|no\.?|number)?|UTR(?:\s*no\.?)?)\s*[:.-]?\s*(\d{12})(?!\d)/i) : null
   const bm = um ?? text.match(/(?:bill|invoice|ticket|receipt|txn|no)\s*(?:no\.?|number|#)?\s*[:.-]?\s*([A-Z0-9-]{4,})/i)
-  // No date: the person enters the day, and the bill's own date is not needed (the user, 19 Oct).
+  // The person enters the day (the user, 19 Oct); the bill's own date is read only to tell lookalike bills apart (te_0213).
   /*
     A photo's amount and bill number are used only when the words that hold them were read surely (the
     user, 21 Oct: "bill reader confidence fix"): a handwritten or blurred figure read wrongly would fill a
@@ -1147,7 +1147,8 @@ export async function readBill(file: Blob): Promise<{ amount: number | null; dat
   const billno = refs.find(x => /^N[A-Z]/.test(x)) ?? (bm && /\d/.test(bm[1]) ? bm[1] : null)
   // When a payment screen says it was paid (te_0135), to set against the ride's own times.
   const paidAt = isPayment(raw) ? paidAtIn(raw) : null
-  return { amount: said != null || sure(amount) ? amount : null, date: null, billno: billno && (/^N[A-Z]/.test(billno) || sure(billno)) ? billno : null, refs, route, stay, paidAt, words: (raw.match(/[A-Za-z]{3,}/g) ?? []).length }
+  const date = billDateIn(text, p => !!sure(p))
+  return { amount: said != null || sure(amount) ? amount : null, date, billno: billno && (/^N[A-Z]/.test(billno) || sure(billno)) ? billno : null, refs, route, stay, paidAt, words: (raw.match(/[A-Za-z]{3,}/g) ?? []).length }
 }
 /*
   A bill's amount written in words, Indian style: "Rupees One Lakh Twenty Thousand Five Hundred and Seventy Five Only",
@@ -1277,6 +1278,36 @@ function rupeeDigit(amount: number, texts: string[]): number {
   ("10:17am", "10:17 PM") — Google Pay "4 Nov 2026, 10:17am", PhonePe "10:17 am on 04 Nov 2026", Paytm "10:17 AM, 04 Nov".
 */
 const MONTH = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+/*
+  The bill's own date (te_0213; the user, 14 Dec: "without bill number how can we check duplicate, may be date?"), only to
+  tell two bills apart that look alike: a ride app's receipts share one layout (Nimisha K C's ₹120 receipt was refused as
+  her 8 Dec one). Never filled into the claim. The first date on the bill read surely that makes sense: 14 Dec 2026,
+  Dec 14, 2026, 14/12/2026 (day first), 2026-12-14; not before 2020, not after tomorrow.
+*/
+export function billDateIn(text: string, isSure: (part: string) => boolean = () => true): string | null {
+  const M = '(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?'
+  const found: Array<{ at: number; y: number; m: number; d: number; parts: string[] }> = []
+  for (const x of text.matchAll(new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?[\\s-]*${M}[\\s,'-]*(\\d{4})\\b`, 'gi')))
+    found.push({ at: x.index ?? 0, d: Number(x[1]), m: MONTH.indexOf(x[2].toLowerCase()) + 1, y: Number(x[3]), parts: [x[1], x[3]] })
+  for (const x of text.matchAll(new RegExp(`\\b${M}\\s*(\\d{1,2})(?:st|nd|rd|th)?,?\\s*(\\d{4})\\b`, 'gi')))
+    found.push({ at: x.index ?? 0, d: Number(x[2]), m: MONTH.indexOf(x[1].toLowerCase()) + 1, y: Number(x[3]), parts: [x[2], x[3]] })
+  for (const x of text.matchAll(/\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})(?![\d:.])/g)) {
+    let d = Number(x[1]), m = Number(x[2])
+    if (m > 12 && d <= 12) [d, m] = [m, d]
+    const y = Number(x[3])
+    found.push({ at: x.index ?? 0, d, m, y: y < 100 ? 2000 + y : y, parts: [x[0]] })
+  }
+  for (const x of text.matchAll(/\b(20\d{2})-(\d{2})-(\d{2})\b/g))
+    found.push({ at: x.index ?? 0, d: Number(x[3]), m: Number(x[2]), y: Number(x[1]), parts: [x[0]] })
+  const tomorrow = Date.now() + 86_400_000
+  for (const f of found.sort((a, b) => a.at - b.at)) {
+    if (f.y < 2020 || f.m < 1 || f.m > 12 || f.d < 1 || f.d > 31) continue
+    const t = Date.UTC(f.y, f.m - 1, f.d)
+    if (new Date(t).getUTCDate() !== f.d || t > tomorrow || !f.parts.every(isSure)) continue
+    return `${f.y}-${String(f.m).padStart(2, '0')}-${String(f.d).padStart(2, '0')}`
+  }
+  return null
+}
 export function paidAtIn(text: string): string | null {
   const dates = [...text.matchAll(/\b(\d{1,2})(?:st|nd|rd|th)?[\s-]*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?[\s,'-]*(\d{4}|\d{2}(?!\d|[:.]\d))?/gi)]
   const times = [...text.matchAll(/\b(\d{1,2})[:.](\d{2})\s?([ap])\.?\s?m\b/gi)]
