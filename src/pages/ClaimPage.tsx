@@ -193,7 +193,7 @@ export default function ClaimPage() {
     <>
           {(freeDelete || isSwAdmin) && (
             <button type="button" aria-label="Delete claim" className={`btn-lift inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-cyrixRed-300 px-3 py-1.5 text-sm font-semibold text-cyrixRed-700 hover:bg-cyrixRed-50 sm:flex-none ${c.mine ? ROUND : ''}`} onClick={async () => {
-              if (!(await ask.confirm({ title: 'Delete this claim?', body: `The ${monthName(c.month)} claim${c.mine ? '' : ' of ' + c.name} and everything on it will be deleted.`, yes: 'Delete claim', danger: true }))) return
+              if (!(await ask.confirm({ title: 'Delete this claim?', body: `The ${monthName(c.month)} claim${c.mine ? '' : ' of ' + c.name}${data.days.length ? ` with ${data.days.map(x => shortDay(x.day)).join(', ')}` : ''} and everything on it will be deleted.`, yes: 'Delete claim', danger: true }))) return
               try {
                 // The bills first: once the claim is gone, nothing is left to allow removing them.
                 const paths = data.bills.map(b => b.path)

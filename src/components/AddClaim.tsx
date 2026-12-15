@@ -39,9 +39,17 @@ export default function AddClaim() {
   // The first day that can be added (te_0093: within 3 days, today counted), by India's date on the server.
   const [from, setFrom] = useState<string | null>(null)
   const [noProof, setNoProof] = useState<string[]>([])
+  // Older days with a Start my day or a visit photo can still be added (te_0214; the user, 15 Dec: "starting phase").
+  const [proof, setProof] = useState<string[]>([])
   useEffect(() => {
     if (!picking) return
     void rpc<string | null>('te_claim_from', {}).then(setFrom).catch(() => setFrom(null))
+    {
+      const back = new Date(); back.setMonth(back.getMonth() - 2, 1)
+      const p0 = back.toLocaleDateString('en-CA') > '2026-10-28' ? back.toLocaleDateString('en-CA') : '2026-10-28', p1 = todayIso()
+      void Promise.all([rpc<Array<{ day?: string }>>('te_my_starts', { p_from: p0, p_to: p1 }), rpc<Array<{ day: string }>>('te_my_photos', { p_from: p0, p_to: p1 })])
+        .then(([s, v]) => setProof([...new Set([...(s ?? []), ...(v ?? [])].map(x => x.day).filter((d): d is string => !!d))])).catch(() => setProof([]))
+    }
     void rpc<string[]>('te_my_no_proof_days', {}).then(x => setNoProof(x ?? [])).catch(() => setNoProof([]))
     void rpc<Array<{ day: string; name: string; claim: string; draft: boolean; status: string }>>('te_my_claimed_days', {}).then(list => {
       const done = (s: string) => s === 'approved' || s === 'paid'
@@ -80,7 +88,7 @@ export default function AddClaim() {
       {picking && (
         <Dialog title="Add a claim" icon={<CalendarPlus className="h-5 w-5 text-amber-600" />} onClose={() => setPicking(false)}>
           <div className="mt-3 space-y-3">
-            <MonthCalendar value={claimedIn ? '' : pickDay} onChange={setPickDay} min={minDay} max={todayIso()} legend
+            <MonthCalendar value={claimedIn ? '' : pickDay} onChange={setPickDay} min={minDay} proof={proof} max={todayIso()} legend
               taken={taken} approved={approved} drafts={Object.fromEntries(Object.entries(drafts).map(([d, x]) => [d, x.name]))} openDay={openDay} noProof={noProof} />
             {claimedIn
               ? <p className="text-sm font-semibold text-amber-800">{new Date(pickDay + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })} is already claimed in {claimedIn}</p>
@@ -102,7 +110,7 @@ export default function AddClaim() {
             ) : (
               <div className="flex justify-end gap-2">
                 <button type="button" className="btn-secondary" onClick={() => setPicking(false)}>Cancel</button>
-                <button type="button" className="btn-primary" disabled={!pickDay || pickDay > todayIso() || pickDay < minDay || !!claimedIn || busy} onClick={() => void add()}>{busy && <Spinner className="h-4 w-4" />} Continue</button>
+                <button type="button" className="btn-primary" disabled={!pickDay || pickDay > todayIso() || (pickDay < minDay && !proof.includes(pickDay)) || !!claimedIn || busy} onClick={() => void add()}>{busy && <Spinner className="h-4 w-4" />} Continue</button>
               </div>
             )}
             {ending && openDay && <StartConfirm end day={openDay} onClose={() => setEnding(false)} onStarted={() => {

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { BriefcaseBusiness, ChevronRight, FileSpreadsheet, Paperclip, Pencil, ReceiptText, Trash2, Undo2 } from 'lucide-react'
+import { BriefcaseBusiness, ChevronRight, FileSpreadsheet, Paperclip, Pencil, ReceiptText, Send, Trash2, Undo2 } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useAsk } from '@/components/Ask'
@@ -8,6 +8,7 @@ import { Alert, PageLoader, Spinner } from '@/components/ui'
 import { STATUS, STATUS_HUE, claimName, dayRange, editable, km, money, rpc, useMyClaims, type ClaimData } from '@/lib/claims'
 import AddClaim from '@/components/AddClaim'
 import MyKmCard from '@/components/MyKmCard'
+import { TICKET_TEST, copyTicketReports } from '@/components/TicketLookup'
 import { PlaceChips, useClaimFilter } from '@/components/ClaimRows'
 
 /*
@@ -22,8 +23,9 @@ export default function Months() {
   const [err, setErr] = useState<string | null>(null)
   const find = useClaimFilter('te.claims')
   // Deleting a claim (the user, 17 Oct): at once while it is a draft or recalled; otherwise the manager approves (claim page).
-  const remove = async (id: string, label: string) => {
-    if (!(await ask.confirm({ title: 'Delete this claim?', body: `The ${label} claim and everything on it will be deleted.`, yes: 'Delete claim', danger: true }))) return
+  // The days on it are named (the user, 15 Dec: E1476 deleted "today's claim" and the day before, saved in the same draft, went too).
+  const remove = async (id: string, label: string, days: string) => {
+    if (!(await ask.confirm({ title: 'Delete this claim?', body: `The ${label} claim${days ? ` with ${days}` : ''} and everything on it will be deleted.`, yes: 'Delete claim', danger: true }))) return
     setErr(null)
     try {
       // The bills first: once the claim is gone, storage has nothing left to allow removing them.
@@ -50,6 +52,36 @@ export default function Months() {
       setXl(null)
     } catch (e) { setXl((e as Error).message) }
   }
+  /*
+    Send all (the user, 15 Dec): every claim not sent yet that has days goes to the manager in one press, each through
+    te_submit as Send does; one that cannot go yet is named with why, and the rest still go.
+  */
+  const [sending, setSending] = useState(false)
+  const ready = (data ?? []).filter(c => editable(c.status) && c.days > 0)
+  const nameOf = (c: (typeof ready)[number]) => {
+    const d0 = c.first_day ? Number(c.first_day.slice(8, 10)) : 0, d1 = c.last_day ? Number(c.last_day.slice(8, 10)) : 0
+    return `${d0 ? (d0 === d1 ? `${ordinal(d0)} ` : `${ordinal(d0)}–${ordinal(d1)} `) : ''}${claimName(c.month, c.part)}`
+  }
+  const sendAll = async () => {
+    setErr(null)
+    if (!(await ask.confirm({ title: ready.length > 1 ? `Send all ${ready.length} claims?` : 'Send this claim?', body: ready.map(c => `${nameOf(c)} · ${money(c.total)}`).join('\n'), yes: ready.length > 1 ? 'Send all' : 'Send', icon: Send, go: true }))) return
+    setSending(true)
+    const sent: string[] = [], failed: string[] = []
+    for (const c of ready) {
+      if (c.bills_missing > 0) { failed.push(`${nameOf(c)}: ${c.bills_missing} bill${c.bills_missing > 1 ? 's' : ''} needed`); continue }
+      try {
+        const full = await rpc<ClaimData>('te_claim', { p_claim: c.id })
+        // The BEMP service reports saved with the claim first, as Send does (test accounts).
+        if (TICKET_TEST.has((full.claim.ecode ?? '').toUpperCase())) await copyTicketReports(c.id, full.days.flatMap(d => d.tickets), full.bills)
+        const no = await rpc<string>('te_submit', { p_claim: c.id })
+        sent.push(typeof no === 'string' ? no : nameOf(c))
+      } catch (e) { failed.push(`${nameOf(c)}: ${(e as Error).message}`) }
+    }
+    setSending(false)
+    await qc.invalidateQueries({ queryKey: ['te_my_claims'] })
+    const body = [sent.length && `Sent: ${sent.join(', ')}`, failed.length && `Not sent:\n${failed.join('\n')}`].filter(Boolean).join('\n\n')
+    void ask.alert(failed.length ? (sent.length ? `${sent.length} sent, ${failed.length} not sent` : 'Not sent') : `${sent.length} claims sent`, body, failed.length ? 'warn' : 'success')
+  }
   if (isLoading) return <PageLoader />
   const shown = (data ?? []).filter(find.test)
   return (
@@ -67,6 +99,11 @@ export default function Months() {
           className="btn-lift inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-green-600/40 px-3 lg:px-4 text-sm font-semibold text-green-700 hover:bg-green-50 disabled:opacity-50 lg:w-auto">
           {xl === 'busy' ? <Spinner className="h-4 w-4" /> : <FileSpreadsheet className="h-4 w-4" />} Excel
         </button>,
+      )}
+      {ready.length > 0 && (
+        <button type="button" disabled={sending} onClick={() => void sendAll()} className="btn-primary h-11 w-full justify-center text-sm font-semibold sm:ml-auto sm:flex sm:w-auto">
+          {sending ? <Spinner className="h-4 w-4" /> : <Send className="h-4 w-4" />} {`Send ${ready.length} claim${ready.length > 1 ? 's' : ''} to manager`}
+        </button>
       )}
       {xl && xl !== 'busy' && <Alert kind="error">{xl}</Alert>}
       {!data?.length ? (
@@ -92,7 +129,7 @@ export default function Months() {
                 )}
                 {(c.status === 'draft' || c.status === 'recalled') && (
                   <button type="button" className="btn-icon text-cyrixRed-600" aria-label="Delete claim" title="Delete claim"
-                    onClick={e => { e.preventDefault(); e.stopPropagation(); void remove(c.id, claimName(c.month, c.part)) }}><Trash2 className="h-4 w-4" /></button>
+                    onClick={e => { e.preventDefault(); e.stopPropagation(); void remove(c.id, claimName(c.month, c.part), c.first_day ? `${dayRange(c.first_day, c.last_day)}${c.days > 1 ? ` (${c.days} days)` : ''}` : '') }}><Trash2 className="h-4 w-4" /></button>
                 )}
             </>)
             const d0 = c.first_day ? Number(c.first_day.slice(8, 10)) : 0, d1 = c.last_day ? Number(c.last_day.slice(8, 10)) : 0
