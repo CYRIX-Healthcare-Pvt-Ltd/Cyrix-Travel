@@ -819,6 +819,8 @@ export default function DayEditor({ data, initial: raw, chosen = false, ready = 
   const blockers: Array<{ text: string; to: string }> = []
   if (!d.day) blockers.push({ text: 'Choose the date', to: 'day-date' })
   else if (d.day > lastDay) blockers.push({ text: 'A future date cannot be claimed', to: 'day-date' })
+  // One day a date in a claim (E2184, 15 Dec: 14 Dec picked again on a new day and Save broke).
+  else if (data.days.some(x => x.day === d.day && x.id !== d.id)) blockers.push({ text: `${shortDay(d.day)} is already in this claim: close this and open ${shortDay(d.day)} to add rides there`, to: 'day-date' })
   else if (d.day < earliest && d.day !== savedOn) blockers.push({ text: `Only days from ${new Date(earliest + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })} can be added`, to: 'day-date' })
   // A past day with neither Start my day nor a photo: ride 1's From is chosen with why, one of the month's limit (te_0169).
   if (noProof && d.rides.length && !d.start_skip?.trim()) blockers.push({ text: 'Write why Start my day was missed', to: 'start-skip' })
@@ -937,6 +939,13 @@ export default function DayEditor({ data, initial: raw, chosen = false, ready = 
         } : null,
       },
     })
+    // The same date saved meanwhile from another screen or phone (E2184, 15 Dec): said in plain words, and the claim read
+    // again so the saved day shows; never the database's own words.
+    if (error && /te_days_claim_id_day_key/.test(error.message)) {
+      setBusy(false); refresh()
+      setErr(`${d.day ? shortDay(d.day) : 'This day'} was already saved from another screen. Close this, open ${d.day ? shortDay(d.day) : 'that day'} in the claim and add the rides there.`)
+      return
+    }
     if (error) { setBusy(false); setErr(friendlyError(error)); return }
     // Places the map does not have, named by hand on this day: offered to everyone from now on (te_0071; the user,
     // 26 Oct: "not only location with ticket"). The day is saved whatever this says.
