@@ -1269,8 +1269,9 @@ function Observations({ data, onGo }: { data: ClaimData; onGo: (id: string) => v
   // Past the manager, what needed approval has been approved: grey, not red (the user, 20 Nov: "for travel desk it is in red").
   const past = !['draft', 'with_manager', 'returned'].includes(data.claim.status)
   const lv = LEVEL
-  // Auto after bike and over the auto limit stay red at every step (the user, 20 Nov).
-  const lvOf = (i: Obs): keyof typeof LEVEL => past && OBS[i.kind].level === 'approve' && i.kind !== 'autobike' && i.kind !== 'autoover' && i.kind !== 'startskip' && i.kind !== 'twoway' ? 'passed' : OBS[i.kind].level
+  // Auto after bike and over the auto limit stay red at every step (the user, 20 Nov); so does travelled together, the
+  // Travel Desk decides whether to cut it (the user, 15 Dec, TE-2013).
+  const lvOf = (i: Obs): keyof typeof LEVEL => past && OBS[i.kind].level === 'approve' && !['autobike', 'autoover', 'startskip', 'twoway', 'shared', 'sharedticket'].includes(i.kind) ? 'passed' : OBS[i.kind].level
   const items = claimObservations(data)
   if (!items.length) return data.days.length ? <p className="text-sm text-green-800"><Check className="mr-1 inline h-4 w-4" />Nothing to look at twice on this claim.</p> : null
 
