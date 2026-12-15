@@ -366,7 +366,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, ready = 
   }, [data.routes, d.rides]) // eslint-disable-line react-hooks/exhaustive-deps
   // Another way of measuring (road, rail, air): the old km goes at once, so a bike never shows the track's km while the road's is fetched.
   const setMode = (id: string, mode: Ride['mode']) =>
-    setD(x => ({ ...x, rides: x.rides.map(r => (r.id !== id ? r : { ...r, mode, mode_unset: false, ...(kmWay(mode) !== kmWay(r.mode) ? { map_km: null } : {}) })) }))
+    setD(x => ({ ...x, rides: x.rides.map(r => (r.id !== id ? r : { ...r, mode, mode_unset: false, ...(kmWay(mode) !== kmWay(r.mode) ? { map_km: null } : {}), ...(MODES[mode]?.perKm ? {} : { claimed_km: null }) })) }))
   const refresh = () => { void qc.invalidateQueries({ queryKey: ['te_claim', c.id] }); void qc.invalidateQueries({ queryKey: ['te_with_check', c.id] }) }
   const withCheck = useWithCheck(c.id)
   const firstDay = c.month.slice(0, 8) + '01'

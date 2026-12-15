@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { supabase, friendlyError } from './supabase'
 import { lineKm, placeName, type Fix } from './geo'
-import { hospitalAt, newId, sha256 } from './claims'
+import { MODES, hospitalAt, newId, sha256 } from './claims'
 
 /*
   Visit photos (te_0082; the user, 28 Oct: "when he reaches a hospital … he can take a photo of the facility, so no
@@ -140,7 +140,8 @@ export function photoRush<R extends { mode: string; from_lat: number | null; fro
     })
     return best
   }
-  const rideKm = (r: R) => r.claimed_km ?? r.map_km
+  // A fare ride (auto, bus, metro) has no km of its own: a km left over from bike or car is not counted (TE-2013, 15 Dec).
+  const rideKm = (r: R) => (MODES[r.mode as keyof typeof MODES]?.perKm ? r.claimed_km : null) ?? r.map_km
     ?? (r.from_lat != null && r.from_lng != null && r.to_lat != null && r.to_lng != null ? lineKm({ lat: r.from_lat, lng: r.from_lng }, { lat: r.to_lat, lng: r.to_lng }) : 0)
   const out: Rush[] = []
   for (let k = 1; k < list.length; k++) {
