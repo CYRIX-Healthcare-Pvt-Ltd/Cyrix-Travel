@@ -9,12 +9,20 @@ import { uploadReport, type Bill } from '@/lib/claims'
   A service call's ticket looked up in Cyrix BEMP (KPI function bemp-ticket; the user, 10 Nov: "if we type ticket id
   there, automatically the service report should fetch"): once an AP ticket ID, or a PMPT job of Care360's FieldPro (14 Nov), is typed, its hospital, equipment and
   resolved time show under it with its service report as a picture that opens in a pop-up. It replaces the Service
-  report upload for these tickets (the user, 10 Nov: "now we dont need option for sr upload button"). AP only for
-  now; the test accounts only.
+  report upload for these tickets (the user, 10 Nov: "now we dont need option for sr upload button"). AP, Care360 and (16 Dec) KL's plain numbers on KLBEMP rides; the test accounts only.
 */
 export const TICKET_TEST = new Set(['E6666', 'E7777', 'E8888', 'E9999'])
 /** A ticket looked up by itself: Cyrix BEMP's AP tickets (AP143084) and FieldPro's PMPT jobs (PMPT_000023). */
 export const BEMP_TICKET = /^(AP\d+|PMPT_\d{6,})$/i
+
+/** Kerala's call centre (KLBEMP): its tickets are plain numbers (306627), looked up in KL's BEMP since 16 Dec. */
+export const isKlCentre = (project: string | null | undefined) => /^klbemp$/i.test((project ?? '').trim())
+
+/** A ticket that is looked up: AP and PMPT anywhere, a plain number only on a KL ride. */
+export const isBempTicket = (id: string | null | undefined, project?: string | null) => {
+  const t = (id ?? '').trim().toUpperCase()
+  return BEMP_TICKET.test(t) || (isKlCentre(project) && /^\d{5,7}$/.test(t))
+}
 
 /** Care360's rides are private BEMMP (the user, 14 Nov: "this will be the cost centre"). */
 export const isCare360 = (project: string | null | undefined) => /^care\s*360$/i.test((project ?? '').trim())
@@ -86,7 +94,7 @@ export default function TicketLookup({ ticket, day, claimId, project }: {
   const asked = useRef('')
 
   useEffect(() => {
-    if (!BEMP_TICKET.test(id) || wrong) { asked.current = ''; return } // cleared or changed: the same ticket typed again is asked again
+    if (!isBempTicket(id, project) || wrong) { asked.current = ''; return } // cleared or changed: the same ticket typed again is asked again
     if (asked.current === id) return
     const t = setTimeout(async () => {
       asked.current = id
@@ -117,7 +125,7 @@ export default function TicketLookup({ ticket, day, claimId, project }: {
   }, [id, wrong])
 
   if (wrong) return <p className="mt-1.5 pl-6 text-xs font-semibold text-red-700">{wrong}</p>
-  if (!BEMP_TICKET.test(id)) return null
+  if (!isBempTicket(id, project)) return null
   if (busy) return <p className="mt-1.5 flex items-center gap-1.5 pl-6 text-xs text-sky-700"><Spinner className="h-3.5 w-3.5" />Finding {id}…</p>
   if (error) return <p className="mt-1.5 pl-6 text-xs font-semibold text-red-700">{error}</p>
   if (!found) return null
@@ -156,11 +164,11 @@ export default function TicketLookup({ ticket, day, claimId, project }: {
  * of the report with the claim at the moment the engineer submits it ... ya good"). A ticket that already has one is
  * left alone; one BEMP cannot give is left to the live look-up. Returns the tickets whose copy could not be saved.
  */
-export async function copyTicketReports(claimId: string, tickets: Array<{ id: string; ticket_no: string }>, bills: Bill[]): Promise<string[]> {
+export async function copyTicketReports(claimId: string, tickets: Array<{ id: string; ticket_no: string; project?: string | null }>, bills: Bill[]): Promise<string[]> {
   const missed: string[] = []
   for (const t of tickets) {
     const id = (t.ticket_no ?? '').trim().toUpperCase()
-    if (!BEMP_TICKET.test(id) || bills.some(b => b.owner_id === t.id && b.owner_kind === 'report')) continue
+    if (!isBempTicket(id, t.project) || bills.some(b => b.owner_id === t.id && b.owner_kind === 'report')) continue
     try {
       const { data, error } = await supabase.functions.invoke('bemp-ticket', { body: { ticket: id, claim: claimId } })
       if (error || !data?.image) { missed.push(id); continue }

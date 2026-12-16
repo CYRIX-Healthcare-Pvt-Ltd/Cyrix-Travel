@@ -72,7 +72,7 @@ export default function Months() {
       try {
         const full = await rpc<ClaimData>('te_claim', { p_claim: c.id })
         // The BEMP service reports saved with the claim first, as Send does (test accounts).
-        if (TICKET_TEST.has((full.claim.ecode ?? '').toUpperCase())) await copyTicketReports(c.id, full.days.flatMap(d => d.tickets), full.bills)
+        if (TICKET_TEST.has((full.claim.ecode ?? '').toUpperCase())) await copyTicketReports(c.id, full.days.flatMap(d => d.tickets.map(t => ({ ...t, project: d.rides.find(r => r.id === t.ride_id)?.project ?? null }))), full.bills)
         const no = await rpc<string>('te_submit', { p_claim: c.id })
         sent.push(typeof no === 'string' ? no : nameOf(c))
       } catch (e) { failed.push(`${nameOf(c)}: ${(e as Error).message}`) }

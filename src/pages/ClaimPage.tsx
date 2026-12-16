@@ -167,7 +167,7 @@ export default function ClaimPage() {
     }
     if (!(await ask.confirm({ title: c.number ? `Send ${c.number} · ${claimDays}${monthName(c.month)}?` : `Send the ${claimDays}${monthName(c.month)} claim?`, body: 'It goes to your manager. You cannot change it after, unless you recall it or it is sent back.', yes: 'Send', icon: Send, go: true }))) return
     // The BEMP service reports saved with the claim first (test accounts; the user, 10 Nov).
-    if (bemp) await copyTicketReports(c.id, data.days.flatMap(d => d.tickets), data.bills)
+    if (bemp) await copyTicketReports(c.id, data.days.flatMap(d => d.tickets.map(t => ({ ...t, project: d.rides.find(r => r.id === t.ride_id)?.project ?? null }))), data.bills)
     void run('te_submit', { p_claim: c.id }, 'Sent.')
   }
   /*

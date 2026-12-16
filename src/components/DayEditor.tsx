@@ -16,7 +16,7 @@ import { RoadsButton, RoutePick } from '@/components/RoadChoice'
 import RouteProof from '@/components/RouteProof'
 import BillButton from '@/components/BillButton'
 import ReportButton from '@/components/ReportButton'
-import TicketLookup, { TICKET_TEST, BEMP_TICKET, ticketFor, ticketMismatch } from '@/components/TicketLookup'
+import TicketLookup, { TICKET_TEST, isBempTicket, ticketFor, ticketMismatch } from '@/components/TicketLookup'
 import ModePicker from '@/components/ModePicker'
 import { WithLine, WithPicker, useWithCheck } from '@/components/WithColleague'
 import PickList from '@/components/PickList'
@@ -1220,7 +1220,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, ready = 
                             onBlur={() => { setEditingTicket(null); if (r.ticket_no?.trim() && ticketFor(r.ticket_no, r.project) !== r.ticket_no) setRide(r.id, { ticket_no: ticketFor(r.ticket_no, r.project) }) }} />
                         </span>
                         {/* An AP ticket's report comes from BEMP, so no upload for it (test accounts; the user, 10 Nov). */}
-                        <ReportButton large claimId={c.id} ticketId={r.id} bills={data.bills} editable={!(TICKET_TEST.has((c.ecode ?? '').toUpperCase()) && BEMP_TICKET.test((r.ticket_no ?? '').trim()))} onChange={refresh} />
+                        <ReportButton large claimId={c.id} ticketId={r.id} bills={data.bills} editable={!(TICKET_TEST.has((c.ecode ?? '').toUpperCase()) && isBempTicket(r.ticket_no, r.project))} onChange={refresh} />
                       </div>
                     )}
                     {isBreakdown(r.purpose) && isAurum(rule) && (
@@ -1244,7 +1244,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, ready = 
                                 <Trash2 className="h-4 w-4" />
                               </button>
                             </span>
-                            <ReportButton large claimId={c.id} ticketId={t.id} bills={data.bills} editable={!(TICKET_TEST.has((c.ecode ?? '').toUpperCase()) && BEMP_TICKET.test(t.ticket_no.trim()))} onChange={refresh} />
+                            <ReportButton large claimId={c.id} ticketId={t.id} bills={data.bills} editable={!(TICKET_TEST.has((c.ecode ?? '').toUpperCase()) && isBempTicket(t.ticket_no, r.project))} onChange={refresh} />
                           </div>
                           {isAurum(rule) && (
                             <div className="mt-2 grid grid-cols-2 gap-2">
