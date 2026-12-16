@@ -73,7 +73,7 @@ export function StartConfirm({ onStarted, onClose, end = false, day, restart = f
   const [place, setPlace] = useState<string | null>(null)
   // Move the pin up to 300 m from where the phone put it (the user, 16 Dec: a river between the fix and the road);
   // always measured from the phone's point, so moving again never goes further. Test logins first.
-  const canMove = isTestLogin(employee?.ecode)
+  const canMove = true  // everybody from 16 Dec (the user)
   const [pin, setPin] = useState<{ lat: number; lng: number } | null>(null)
   const [round, setRound] = useState(0)
   const [busy, setBusy] = useState(false)
