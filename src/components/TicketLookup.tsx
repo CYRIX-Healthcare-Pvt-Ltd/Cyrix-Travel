@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Ticket as TicketIcon } from 'lucide-react'
 import BillView from '@/components/BillView'
 import { Spinner } from '@/components/ui'
@@ -75,11 +75,13 @@ const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct
 const when = (v: string) => { const m = v.match(/^(\d{2})-(\d{2})-(\d{4})\s*(\d{2}:\d{2})?/); return m ? `${m[1]}-${MON[Number(m[2]) - 1] ?? m[2]}-${m[3]}${m[4] ? ' ' + m[4] : ''}` : v.slice(0, 16) }
 const dayText = (iso: string) => new Date(iso + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
 
-export default function TicketLookup({ ticket, day, claimId, project }: {
+export default function TicketLookup({ ticket, day, claimId, project, large }: {
   ticket: string | null | undefined
   day: string | null | undefined
   /** The ride's call centre: a ticket of another one is shown as such and not looked up. */
   project?: string | null
+  /** In the ticket pop-up: no indent, the service report shown big. */
+  large?: boolean
   /** The claim it is on, so its manager and the Travel Desk may look it up too. */
   claimId?: string
 }) {
@@ -100,7 +102,7 @@ export default function TicketLookup({ ticket, day, claimId, project }: {
       asked.current = id
       setBusy(true); setError(null); setFound(null); setImg(null)
       try {
-        const { data, error: fe } = await supabase.functions.invoke('bemp-ticket', { body: { ticket: id, claim: claimId } })
+        const { data, error: fe } = await supabase.functions.invoke('bemp-ticket', { body: { ticket: id, claim: claimId, view: !!large } })
         if (fe) {
           let msg = 'The ticket could not be looked up'
           try { msg = (await (fe as { context?: Response }).context?.json())?.error ?? msg } catch { /* keep the plain one */ }
@@ -126,14 +128,14 @@ export default function TicketLookup({ ticket, day, claimId, project }: {
 
   if (wrong) return <p className="mt-1.5 pl-6 text-xs font-semibold text-red-700">{wrong}</p>
   if (!isBempTicket(id, project)) return null
-  if (busy) return <p className="mt-1.5 flex items-center gap-1.5 pl-6 text-xs text-sky-700"><Spinner className="h-3.5 w-3.5" />Finding {id}…</p>
-  if (error) return <p className="mt-1.5 pl-6 text-xs font-semibold text-red-700">{error}</p>
+  if (busy) return <p className={`flex items-center gap-1.5 text-xs text-sky-700 ${large ? '' : 'mt-1.5 pl-6'}`}><Spinner className="h-3.5 w-3.5" />Finding {id}…</p>
+  if (error) return <p className={`text-xs font-semibold text-red-700 ${large ? '' : 'mt-1.5 pl-6'}`}>{error}</p>
   if (!found) return null
   const loggedDay = isoOf(found.logged), resolvedDay = isoOf(found.resolved)
   // A visit any day from the day it was logged to the day it was resolved is the ticket's own.
   const before = !!(day && loggedDay && day < loggedDay), after = !!(day && resolvedDay && day > resolvedDay)
   return (
-    <div className="mt-1.5 ml-6 flex items-start gap-2.5 rounded-lg bg-sky-50 px-2.5 py-1.5 text-xs text-sky-900 ring-1 ring-sky-200">
+    <div className={large ? 'flex flex-col gap-3 text-sm text-sky-900' : 'mt-1.5 ml-6 flex items-start gap-2.5 rounded-lg bg-sky-50 px-2.5 py-1.5 text-xs text-sky-900 ring-1 ring-sky-200'}>
       <div className="min-w-0 flex-1">
       <p className="flex items-center gap-1.5 font-semibold"><TicketIcon className="h-3.5 w-3.5 shrink-0" />{found.id} · {found.equipment}{found.model ? ` (${found.model})` : ''}</p>
       <p className="mt-0.5">{found.hospital}{found.city ? `, ${found.city}` : ''}</p>
@@ -147,7 +149,14 @@ export default function TicketLookup({ ticket, day, claimId, project }: {
       {before && <p className="mt-0.5 font-semibold text-amber-800">Logged on {dayText(loggedDay!)} — this day is {dayText(day!)}</p>}
       {after && <p className="mt-0.5 font-semibold text-amber-800">Resolved on {dayText(resolvedDay!)} — this day is {dayText(day!)}</p>}
       </div>
-      {img && (
+      {img && large && (
+        <button type="button" onClick={() => setViewing(true)} aria-label={`Service report of ${found.id}`}
+          className="overflow-hidden rounded-lg bg-white ring-1 ring-sky-200 hover:ring-2 hover:ring-sky-400">
+          <img src={img} alt={`Service report · ${found.id}`} className="max-h-[55vh] w-full object-contain" />
+        </button>
+      )}
+      {large && found && !img && <p className="text-xs text-ink-500">No service report</p>}
+      {img && !large && (
         <button type="button" onClick={() => setViewing(true)} aria-label={`Service report of ${found.id}`}
           className="h-16 w-12 shrink-0 overflow-hidden rounded-md bg-white ring-1 ring-sky-300 hover:ring-2">
           <img src={img} alt="" className="h-full w-full object-cover" />
@@ -179,4 +188,32 @@ export async function copyTicketReports(claimId: string, tickets: Array<{ id: st
     } catch (e) { if (!/same file/i.test((e as Error).message)) missed.push(id) }
   }
   return missed
+}
+
+/**
+ * A ticket on a claim, pressed for its details (the user, 16 Dec: "on ticket details, we need a pop up ie log, resolved
+ * details etc, if sr there we need to see it also"): AP, Care360 and KL tickets open a pop-up with the logged and
+ * resolved times and the service report; anything else stays plain text.
+ */
+export function TicketChip({ ticket, day, claimId, project, children }: {
+  ticket: string; day?: string; claimId?: string; project?: string | null; children: ReactNode
+}) {
+  const [open, setOpen] = useState(false)
+  if (!isBempTicket(ticket, project)) return <>{children}</>
+  return (
+    <>
+      <button type="button" onClick={e => { e.stopPropagation(); setOpen(true) }} className="inline-flex items-center gap-1.5 rounded text-left underline decoration-sky-300 underline-offset-2 hover:text-sky-900 hover:decoration-sky-600">
+        {children}
+      </button>
+      {open && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-3 sm:items-center" onClick={() => setOpen(false)}>
+          <div role="dialog" aria-label={`Ticket ${ticket}`} className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-4 shadow-xl" onClick={e => e.stopPropagation()}>
+            <p className="mb-3 flex items-center gap-2 text-base font-semibold text-ink-900"><TicketIcon className="h-4 w-4 text-sky-600" />Ticket {ticket}</p>
+            <TicketLookup ticket={ticket} day={day} claimId={claimId} project={project} large />
+            <button type="button" className="btn-secondary mt-4 h-10 w-full" onClick={() => setOpen(false)}>Close</button>
+          </div>
+        </div>
+      )}
+    </>
+  )
 }
