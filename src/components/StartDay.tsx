@@ -110,8 +110,9 @@ export function StartConfirm({ onStarted, onClose, end = false, day, restart = f
       const pinIcon = L.divIcon({ className: '', html: `<div class="rm-pin${canMove ? ' sd-bounce' : ''}" style="background:#E24B4A"><svg width="12" height="12" viewBox="0 0 24 24" fill="#fff"><circle cx="12" cy="12" r="6"/></svg></div>`, iconSize: [26, 26], iconAnchor: [13, 13] })
       if (canMove) {
         const MAX = 300
-        map.setView([fix.lat, fix.lng], 16)
-        L.circle([fix.lat, fix.lng], { radius: MAX, color: '#0d9488', weight: 2, dashArray: '6 6', fillOpacity: 0.08, className: 'sd-ring' }).addTo(map)
+        const ring = L.circle([fix.lat, fix.lng], { radius: MAX, color: '#0d9488', weight: 2, dashArray: '6 6', fillOpacity: 0.08, className: 'sd-ring' }).addTo(map)
+        // The whole circle in view (16 Dec: its edge was cut off at zoom 16).
+        map.fitBounds(ring.getBounds(), { padding: [10, 10] })
         const m = L.marker([fix.lat, fix.lng], { draggable: true, icon: pinIcon }).addTo(map)
         const home = L.latLng(fix.lat, fix.lng)
         const clamp = (ll: import('leaflet').LatLng) => {
