@@ -16,7 +16,7 @@ import RouteMap from '@/components/RouteMap'
 import { routeShotsOn, shotBand, shotFits, roadsFor } from '@/lib/routeShots'
 import BillButton from '@/components/BillButton'
 import ReportButton from '@/components/ReportButton'
-import TicketLookup, { TICKET_TEST, BEMP_TICKET, copyTicketReports } from '@/components/TicketLookup'
+import TicketLookup, { TICKET_TEST, isBempTicket, copyTicketReports } from '@/components/TicketLookup'
 import History from '@/components/History'
 import AdjustDialog, { type AdjustTarget } from '@/components/AdjustDialog'
 import Budget, { advanceLine, budgetLines, monthLong } from '@/components/Budget'
@@ -530,7 +530,7 @@ function DayCard({ d, data, tripDay, tol, over, onEdit, onMap, onMapDays, onDele
   const c = data.claim, rule = data.rule
   const ask = useAsk()
   /** An AP ticket on a test account's claim comes from BEMP (the user, 10 Nov). */
-  const fromBemp = (no: string | null | undefined) => TICKET_TEST.has((c.ecode ?? '').toUpperCase()) && BEMP_TICKET.test((no ?? '').trim())
+  const fromBemp = (no: string | null | undefined, project?: string | null) => TICKET_TEST.has((c.ecode ?? '').toUpperCase()) && isBempTicket(no, project) // KL numbers on KLBEMP rides too (16 Dec)
   const outOfState = d.da_kind === 'out_state_stay'
   const daLabel = d.da_kind === 'duty' ? (data.duties?.find(s => d.day >= s.from_day && d.day <= s.to_day)?.name ?? 'Special duty') : DA_KINDS.find(k => k.code === d.da_kind)?.label
   const dep = depOn(data.deputations, d.day)
@@ -767,8 +767,8 @@ function DayCard({ d, data, tripDay, tol, over, onEdit, onMap, onMapDays, onDele
                     <span key={t.id} className="col-span-full flex flex-wrap items-center gap-1.5 pl-1 text-xs text-sky-700">
                       <TicketIcon className="h-3.5 w-3.5" />Ticket {t.ticket_no}{t.asset_no ? ` · Asset ${t.asset_no}` : ''}{t.service_report ? ` · SR ${t.service_report}` : ''}
                       {earlier.length > 0 && <b>· {ordinal(earlier.length + 1)} visit</b>}
-                      <ReportButton claimId={c.id} ticketId={t.id} bills={data.bills} editable={c.can_edit && !fromBemp(t.ticket_no)} onChange={onBills} />
-                      {fromBemp(t.ticket_no) && <span className="basis-full -ml-6"><TicketLookup ticket={t.ticket_no} day={d.day} claimId={c.id} project={r.project} /></span>}
+                      <ReportButton claimId={c.id} ticketId={t.id} bills={data.bills} editable={c.can_edit && !fromBemp(t.ticket_no, r.project)} onChange={onBills} />
+                      {fromBemp(t.ticket_no, r.project) && <span className="basis-full -ml-6"><TicketLookup ticket={t.ticket_no} day={d.day} claimId={c.id} project={r.project} /></span>}
                     </span>
                   )
                 })}
@@ -1200,7 +1200,7 @@ export function claimObservations(data: ClaimData): Obs[] {
     for (const t of d.tickets) {
       const earlier = (t as typeof t & { earlier?: Array<{ day: string; name: string; mine: boolean }> }).earlier ?? []
       if (ticketVisited(t, d.rides) === false) items.push({ kind: 'away', day, to: t.id, detail: `Ticket ${t.ticket_no} · ${t.place} is not on this day's rides` })
-      if (earlier.length) items.push({ kind: 'visit', day, to: d.id, detail: `Ticket ${t.ticket_no} · before on ${earlier.map(e => dn(e.day) + (e.mine ? '' : ' by ' + e.name)).join(', ')}` })
+      if (earlier.length) items.push({ kind: 'visit', day, to: d.rides.find(r => r.id === t.ride_id)?.id ?? t.id, detail: `Ticket ${t.ticket_no} · before on ${earlier.map(e => dn(e.day) + (e.mine ? '' : ' by ' + e.name)).join(', ')}` })
     }
   }
   /*
