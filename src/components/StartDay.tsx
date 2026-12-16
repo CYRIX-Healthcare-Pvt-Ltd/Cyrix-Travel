@@ -103,7 +103,7 @@ export function StartConfirm({ onStarted, onClose, end = false, day, restart = f
       const L = (await import('@/lib/leaflet')).default
       if (!alive || !box.current) return
       mapRef.current?.remove()
-      const map = L.map(box.current, { dragging: false, touchZoom: false, scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false, zoomControl: false })
+      const map = L.map(box.current, { zoomSnap: 0.1, dragging: false, touchZoom: false, scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false, zoomControl: false })
         .setView([fix.lat, fix.lng], 17)
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map)
       L.circle([fix.lat, fix.lng], { radius: fix.accuracy, color: '#0d9488', weight: 1, fillOpacity: 0.12 }).addTo(map)
@@ -112,7 +112,7 @@ export function StartConfirm({ onStarted, onClose, end = false, day, restart = f
         const MAX = 300
         const ring = L.circle([fix.lat, fix.lng], { radius: MAX, color: '#0d9488', weight: 2, dashArray: '6 6', fillOpacity: 0.08, className: 'sd-ring' }).addTo(map)
         // The whole circle in view (16 Dec: its edge was cut off at zoom 16).
-        map.fitBounds(ring.getBounds(), { padding: [10, 10] })
+        map.fitBounds(ring.getBounds(), { padding: [4, 4] })
         const m = L.marker([fix.lat, fix.lng], { draggable: true, icon: pinIcon }).addTo(map)
         const home = L.latLng(fix.lat, fix.lng)
         const clamp = (ll: import('leaflet').LatLng) => {
