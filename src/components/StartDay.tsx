@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import 'leaflet/dist/leaflet.css'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { RefreshCw, RotateCcw, Sunrise, Sunset } from 'lucide-react'
+import { Hand, RefreshCw, RotateCcw, Sunrise, Sunset } from 'lucide-react'
 import Dialog from '@/components/Dialog'
 import { useAsk } from '@/components/Ask'
 import { Alert, Spinner } from '@/components/ui'
@@ -71,6 +71,10 @@ export function StartConfirm({ onStarted, onClose, end = false, day, restart = f
   const mapRef = useRef<import('leaflet').Map | null>(null)
   const [fix, setFix] = useState<Fix | null>(null)
   const [place, setPlace] = useState<string | null>(null)
+  // Move the pin up to 300 m from where the phone put it (the user, 16 Dec: a river between the fix and the road);
+  // always measured from the phone's point, so moving again never goes further. Test logins first.
+  const canMove = isTestLogin(employee?.ecode)
+  const [pin, setPin] = useState<{ lat: number; lng: number } | null>(null)
   const [round, setRound] = useState(0)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -82,7 +86,7 @@ export function StartConfirm({ onStarted, onClose, end = false, day, restart = f
 
   useEffect(() => {
     let alive = true
-    setFix(null); setPlace(null); setErr(null)
+    setFix(null); setPlace(null); setErr(null); setPin(null)
     ;(testPlacesOn(employee?.ecode) ? Promise.resolve(testHome) : findMe()).then(async f => {
       if (!alive) return
       setFix(f)
@@ -103,7 +107,30 @@ export function StartConfirm({ onStarted, onClose, end = false, day, restart = f
         .setView([fix.lat, fix.lng], 17)
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map)
       L.circle([fix.lat, fix.lng], { radius: fix.accuracy, color: '#0d9488', weight: 1, fillOpacity: 0.12 }).addTo(map)
-      L.marker([fix.lat, fix.lng], { interactive: false, icon: L.divIcon({ className: '', html: '<div class="rm-pin" style="background:#E24B4A"><svg width="12" height="12" viewBox="0 0 24 24" fill="#fff"><circle cx="12" cy="12" r="6"/></svg></div>', iconSize: [26, 26], iconAnchor: [13, 13] }) }).addTo(map)
+      const pinIcon = L.divIcon({ className: '', html: `<div class="rm-pin${canMove ? ' sd-bounce' : ''}" style="background:#E24B4A"><svg width="12" height="12" viewBox="0 0 24 24" fill="#fff"><circle cx="12" cy="12" r="6"/></svg></div>`, iconSize: [26, 26], iconAnchor: [13, 13] })
+      if (canMove) {
+        const MAX = 300
+        map.setView([fix.lat, fix.lng], 16)
+        L.circle([fix.lat, fix.lng], { radius: MAX, color: '#0d9488', weight: 2, dashArray: '6 6', fillOpacity: 0.08, className: 'sd-ring' }).addTo(map)
+        const m = L.marker([fix.lat, fix.lng], { draggable: true, icon: pinIcon }).addTo(map)
+        const home = L.latLng(fix.lat, fix.lng)
+        const clamp = (ll: import('leaflet').LatLng) => {
+          const d = map.distance(home, ll)
+          if (d <= MAX) return ll
+          const k = MAX / d
+          return L.latLng(home.lat + (ll.lat - home.lat) * k, home.lng + (ll.lng - home.lng) * k)
+        }
+        m.on('dragstart', () => m.getElement()?.querySelector('.sd-bounce')?.classList.remove('sd-bounce'))
+        m.on('drag', () => m.setLatLng(clamp(m.getLatLng())))
+        m.on('dragend', () => {
+          const ll = clamp(m.getLatLng()); m.setLatLng(ll)
+          const moved = map.distance(home, ll) > 5
+          setPin(moved ? { lat: ll.lat, lng: ll.lng } : null)
+          if (moved) { setPlace('…'); void placeName({ ...fix, lat: ll.lat, lng: ll.lng }).then(n => setPlace(n ?? `${ll.lat.toFixed(4)}, ${ll.lng.toFixed(4)}`)) }
+        })
+      } else {
+        L.marker([fix.lat, fix.lng], { interactive: false, icon: pinIcon }).addTo(map)
+      }
       mapRef.current = map
     })()
     return () => { alive = false }
@@ -117,11 +144,12 @@ export function StartConfirm({ onStarted, onClose, end = false, day, restart = f
     try {
       let s: DayStart
       if (restart) {
-        const { error } = await supabase.rpc('te_restart_day', { p_lat: fix.lat, p_lng: fix.lng, p_accuracy: fix.accuracy, p_place: place, p_reason: why.trim() })
+        const at = pin ?? fix
+        const { error } = await supabase.rpc('te_restart_day', { p_lat: at.lat, p_lng: at.lng, p_accuracy: fix.accuracy, p_place: place, p_reason: why.trim() })
         if (error) throw new Error(friendlyError(error))
-        s = { day: new Date().toLocaleDateString('en-CA'), at: new Date().toISOString(), lat: fix.lat, lng: fix.lng, place, home_m: null }
+        s = { day: new Date().toLocaleDateString('en-CA'), at: new Date().toISOString(), lat: at.lat, lng: at.lng, place, home_m: null }
         await qc.invalidateQueries({ queryKey: ['te_my_restarts'] })
-      } else s = await saveStart(fix, place, end)
+      } else s = await saveStart(pin ? { ...fix, ...pin } : fix, place, end)
       await Promise.all(['te_my_day', 'te_my_starts', 'te_my_ends', 'te_claim'].map(k => qc.invalidateQueries({ queryKey: [k] })))
       onStarted?.(s)
       onClose()
@@ -143,6 +171,7 @@ export function StartConfirm({ onStarted, onClose, end = false, day, restart = f
             <div className="relative h-64 overflow-hidden rounded-xl border border-ink-200 bg-ink-100">
               <div ref={box} className="absolute inset-0" />
               {!fix && !err && <div className="absolute inset-0 grid place-items-center"><Spinner className="h-6 w-6" /></div>}
+              {fix && canMove && !pin && <div className="pointer-events-none absolute left-2 top-2 z-[500] inline-flex items-center gap-1 rounded-full bg-white/95 px-2.5 py-1 text-xs font-semibold text-ink-800 shadow"><Hand className="h-3.5 w-3.5" /> Move the pin</div>}
             </div>
             {fix && (
               <p className="text-base font-semibold text-ink-900">{place ?? '…'} <span className="text-sm font-normal text-ink-500">± {Math.round(fix.accuracy)} m</span></p>
