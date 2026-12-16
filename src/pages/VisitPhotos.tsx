@@ -105,12 +105,7 @@ export default function VisitPhotos() {
       {tripDay && (
         <div className="rounded-2xl bg-indigo-50 p-2 ring-1 ring-indigo-200 sm:inline-block">
           <p className="px-1 pb-1.5 text-xs font-semibold uppercase tracking-wide text-indigo-800">{shortDay(tripDay)} trip</p>
-          <div className={lateDay === tripDay ? 'grid grid-cols-2 gap-2' : 'grid grid-cols-1 gap-2'}>
-            {lateDay === tripDay && (
-              <button type="button" className="h-12 rounded-xl bg-indigo-600 px-3 text-base font-semibold text-white shadow-sm hover:bg-indigo-700" onClick={() => { setNote(null); setCamera(tripDay) }}>
-                <span className="inline-flex items-center justify-center gap-2 whitespace-nowrap"><Moon className="h-5 w-5" /> Visit of {shortDay(tripDay)}</span>
-              </button>
-            )}
+          <div className="grid grid-cols-1 gap-2">
             <EndDayButton day={tripDay} onEnded={dayReady.on ? dayReady.ended : undefined} />
           </div>
         </div>
@@ -125,6 +120,17 @@ export default function VisitPhotos() {
             </button>
           </div>
           {(myDay?.required || startPreview) && <EndDayButton onEnded={dayReady.on ? dayReady.ended : undefined} />}
+        </div>
+      )}
+      {/*
+        After midnight, the day before's camera is the day's own camera with its date (the user, 14 Dec: a moon button at the
+        top "they are not feeling it is camera").
+      */}
+      {lateDay && (
+        <div className={photoLow ? 'fixed inset-x-0 bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] z-20 px-4 lg:static lg:z-auto lg:px-0' : ''}>
+          <button type="button" className={photoLow ? 'photo-fab btn-primary btn-go h-12 w-full rounded-full text-base shadow-lg lg:w-auto lg:rounded-xl lg:px-6 lg:shadow-none' : 'btn-primary btn-go h-12 w-full text-base sm:w-auto sm:px-6'} onClick={() => { setNote(null); setCamera(lateDay) }}>
+            <Camera className="h-5 w-5" /> Take visit photo · {shortDay(lateDay)}
+          </button>
         </div>
       )}
       {myDay && !mustStart && ended && !tripDay && <RestartDayButton />}
@@ -240,7 +246,7 @@ export default function VisitPhotos() {
       )}
 
       {/* Room under the last photos for the photo button above the bottom bar. */}
-      {photoLow && myDay && !mustStart && !ended && <div className="h-20 lg:hidden" aria-hidden="true" />}
+      {photoLow && myDay && (lateDay || (!mustStart && !ended)) && <div className="h-20 lg:hidden" aria-hidden="true" />}
       {camera && <VisitCamera forDay={typeof camera === 'string' ? camera : null} onClose={() => setCamera(false)} onDone={photoDone} />}
       {dayReady.popup}
       {asking && <AskVisit title={asking.title} day={asking.day} last={asking.last} ticketLook={tester}

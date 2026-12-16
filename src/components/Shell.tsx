@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import MeetRing from '@/components/MeetRing'
 import { Outlet } from 'react-router-dom'
 import HomeGate from '@/components/HomeGate'
 import Bell from '@/components/Bell'
@@ -72,6 +73,7 @@ export default function Shell() {
       actions={<><FeedbackButton /><Bell /></>}
     >
       <WaitingPhotos />
+      <MeetRing ecode={employee?.ecode} name={employee?.full_name} />
       <HomeGate><Outlet /></HomeGate>
     </AppFrame>
   )

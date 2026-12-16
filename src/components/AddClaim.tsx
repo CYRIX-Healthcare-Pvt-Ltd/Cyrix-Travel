@@ -4,7 +4,7 @@ import { CalendarPlus, Moon, Sunset } from 'lucide-react'
 import Dialog from '@/components/Dialog'
 import MonthCalendar from '@/components/MonthCalendar'
 import { Spinner } from '@/components/ui'
-import { monthName, rpc, todayIso } from '@/lib/claims'
+import { rpc, todayIso } from '@/lib/claims'
 import { StartConfirm } from '@/components/StartDay'
 import { useAsk } from '@/components/Ask'
 import { shortDay, useMyDay } from '@/lib/dayStart'
@@ -15,8 +15,8 @@ import { shortDay, useMyDay } from '@/lib/dayStart'
 
   Any day can be added (the user, 17 Oct: "show current date, then on click a calendar to select other
   dates, not future"): today by default, back as far as a month can still be claimed. A month already
-  sent takes the day into its next part. Earlier months are due by the 5th of the next month, then 10,
-  20, 30% off for 1, 2, 3 months late (the user, 17 Oct: "what if I want to claim Aug month?").
+  sent takes the day into its next part. A claim is due a month after its oldest day (te_0215; the user, 15 Dec:
+  "from the date of visit"), then 10, 20, 30% off for 1, 2, 3 months late (the user, 17 Oct: "what if I want to claim Aug month?").
 */
 export default function AddClaim() {
   const nav = useNavigate()
@@ -39,9 +39,17 @@ export default function AddClaim() {
   // The first day that can be added (te_0093: within 3 days, today counted), by India's date on the server.
   const [from, setFrom] = useState<string | null>(null)
   const [noProof, setNoProof] = useState<string[]>([])
+  // Older days with a Start my day or a visit photo can still be added (te_0214; the user, 15 Dec: "starting phase").
+  const [proof, setProof] = useState<string[]>([])
   useEffect(() => {
     if (!picking) return
     void rpc<string | null>('te_claim_from', {}).then(setFrom).catch(() => setFrom(null))
+    {
+      const back = new Date(); back.setMonth(back.getMonth() - 2, 1)
+      const p0 = back.toLocaleDateString('en-CA') > '2026-10-28' ? back.toLocaleDateString('en-CA') : '2026-10-28', p1 = todayIso()
+      void Promise.all([rpc<Array<{ day?: string }>>('te_my_starts', { p_from: p0, p_to: p1 }), rpc<Array<{ day: string }>>('te_my_photos', { p_from: p0, p_to: p1 })])
+        .then(([s, v]) => setProof([...new Set([...(s ?? []), ...(v ?? [])].map(x => x.day).filter((d): d is string => !!d))])).catch(() => setProof([]))
+    }
     void rpc<string[]>('te_my_no_proof_days', {}).then(x => setNoProof(x ?? [])).catch(() => setNoProof([]))
     void rpc<Array<{ day: string; name: string; claim: string; draft: boolean; status: string }>>('te_my_claimed_days', {}).then(list => {
       const done = (s: string) => s === 'approved' || s === 'paid'
@@ -54,17 +62,14 @@ export default function AddClaim() {
   const openDraft = (d: string) => { setPicking(false); nav(`/claim/${drafts[d].claim}`) }
   const now = new Date()
   const minDay = from ?? new Date(now.getFullYear(), now.getMonth() - 3, 1).toLocaleDateString('en-CA')
-  const iso = (d: Date) => d.toLocaleDateString('en-CA').slice(0, 7) + '-01'
-  const earlier = [1, 2, 3, 4].map(k => {
-    const m = new Date(now.getFullYear(), now.getMonth() - k, 1)
-    const due = new Date(m.getFullYear(), m.getMonth() + 1, 5)
-    let late = 0
-    if (now > due) {
-      const months = (now.getFullYear() - due.getFullYear()) * 12 + now.getMonth() - due.getMonth() - (now.getDate() < due.getDate() ? 1 : 0)
-      late = months + 1
-    }
-    return { month: iso(m), pct: late === 0 ? 0 : [10, 20, 30][late - 1] ?? null }
-  }).filter(x => x.pct !== null)
+  // A day more than a month old is late (te_0215): 10, 20, 30% for 1, 2, 3 months past that.
+  const latePct = (day: string) => {
+    const d = new Date(day + 'T00:00:00'), due = new Date(d.getFullYear(), d.getMonth() + 1, d.getDate())
+    const t = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+    if (t <= due) return 0
+    const months = (t.getFullYear() - due.getFullYear()) * 12 + t.getMonth() - due.getMonth() - (t.getDate() < due.getDate() ? 1 : 0)
+    return [10, 20, 30][months] ?? 0
+  }
   const add = async (day = pickDay) => {
     if (!day || day > todayIso()) return
     if (drafts[day]) { openDraft(day); return }
@@ -73,21 +78,21 @@ export default function AddClaim() {
     try { const id = await rpc<string>('te_open_month', { p_month: day.slice(0, 8) + '01', p_day: day }); setPicking(false); nav(`/claim/${id}?add=${day}`) }
     catch (e) { setErr((e as Error).message) } finally { setBusy(false) }
   }
-  const late = earlier.find(x => x.month === pickDay.slice(0, 8) + '01')
+  const late = pickDay ? latePct(pickDay) : 0
   return (
     <>
       <button type="button" className="btn-primary" disabled={busy} onClick={() => { setPickDay(todayIso()); setErr(null); setPicking(true) }}><CalendarPlus className="h-4 w-4" /> Add a claim</button>
       {picking && (
         <Dialog title="Add a claim" icon={<CalendarPlus className="h-5 w-5 text-amber-600" />} onClose={() => setPicking(false)}>
           <div className="mt-3 space-y-3">
-            <MonthCalendar value={claimedIn ? '' : pickDay} onChange={setPickDay} min={minDay} max={todayIso()} legend
+            <MonthCalendar value={claimedIn ? '' : pickDay} onChange={setPickDay} min={minDay} proof={proof} max={todayIso()} legend
               taken={taken} approved={approved} drafts={Object.fromEntries(Object.entries(drafts).map(([d, x]) => [d, x.name]))} openDay={openDay} noProof={noProof} />
             {claimedIn
               ? <p className="text-sm font-semibold text-amber-800">{new Date(pickDay + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })} is already claimed in {claimedIn}</p>
               : drafts[pickDay]
                 ? <p className="text-sm font-semibold text-blue-800">{new Date(pickDay + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })} is in your {drafts[pickDay].name}</p>
                 : <p className="text-sm text-ink-600">{new Date(pickDay + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</p>}
-            {late?.pct ? <p className="text-sm text-amber-800">{monthName(late.month)} is late: {late.pct}% comes off that month's claim.</p> : null}
+            {late ? <p className="text-sm text-amber-800">{shortDay(pickDay)} is over a month old: {late}% comes off its claim.</p> : null}
             {err && <p className="text-xs text-cyrixRed-700">{err}</p>}
             {openDay && pickDay > openDay && !claimedIn ? (
               // Continue first, End beside it, as Visit of <day> | End <day> on the Photo tab (the user, 12 Nov: "swap buttons").
@@ -102,7 +107,7 @@ export default function AddClaim() {
             ) : (
               <div className="flex justify-end gap-2">
                 <button type="button" className="btn-secondary" onClick={() => setPicking(false)}>Cancel</button>
-                <button type="button" className="btn-primary" disabled={!pickDay || pickDay > todayIso() || pickDay < minDay || !!claimedIn || busy} onClick={() => void add()}>{busy && <Spinner className="h-4 w-4" />} Continue</button>
+                <button type="button" className="btn-primary" disabled={!pickDay || pickDay > todayIso() || (pickDay < minDay && !proof.includes(pickDay)) || !!claimedIn || busy} onClick={() => void add()}>{busy && <Spinner className="h-4 w-4" />} Continue</button>
               </div>
             )}
             {ending && openDay && <StartConfirm end day={openDay} onClose={() => setEnding(false)} onStarted={() => {
