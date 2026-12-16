@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Ticket as TicketIcon } from 'lucide-react'
 import BillView from '@/components/BillView'
+import Dialog from '@/components/Dialog'
 import { Spinner } from '@/components/ui'
 import { supabase } from '@/lib/supabase'
 import { uploadReport, type Bill } from '@/lib/claims'
@@ -205,14 +206,11 @@ export function TicketChip({ ticket, day, claimId, project, children }: {
       <button type="button" onClick={e => { e.stopPropagation(); setOpen(true) }} className="inline-flex items-center gap-1.5 rounded text-left underline decoration-sky-300 underline-offset-2 hover:text-sky-900 hover:decoration-sky-600">
         {children}
       </button>
+      {/* The app's own dialog, so dark mode has its dark panel (the user, 16 Dec: "in dark it is not visible"). */}
       {open && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-3 sm:items-center" onClick={() => setOpen(false)}>
-          <div role="dialog" aria-label={`Ticket ${ticket}`} className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-4 shadow-xl" onClick={e => e.stopPropagation()}>
-            <p className="mb-3 flex items-center gap-2 text-base font-semibold text-ink-900"><TicketIcon className="h-4 w-4 text-sky-600" />Ticket {ticket}</p>
-            <TicketLookup ticket={ticket} day={day} claimId={claimId} project={project} large />
-            <button type="button" className="btn-secondary mt-4 h-10 w-full" onClick={() => setOpen(false)}>Close</button>
-          </div>
-        </div>
+        <Dialog title={`Ticket ${ticket}`} icon={<TicketIcon className="h-4 w-4 text-sky-600" />} onClose={() => setOpen(false)}>
+          <TicketLookup ticket={ticket} day={day} claimId={claimId} project={project} large />
+        </Dialog>
       )}
     </>
   )

@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { useAsk } from '@/components/Ask'
-import { type LucideIcon, RotateCcw, Route, Sunset, ArrowLeft, BedDouble, Check, ClipboardCheck, Paperclip, CornerUpLeft, FileSpreadsheet, HandCoins, Map as MapIcon, Pencil, PencilLine, Send, Ticket as TicketIcon, Trash2, TriangleAlert, Undo2, Wallet, ShieldAlert, Copy, Gauge, Camera, CameraOff, ReceiptText, MapPinOff, CalendarRange, MessageSquare, House, Building2, CarTaxiFront, BriefcaseBusiness, Smartphone, Timer, Sunrise, Moon, Users, ChevronRight, FileText } from 'lucide-react'
+import { type LucideIcon, RotateCcw, Route, Sunset, ArrowLeft, BedDouble, Check, ClipboardCheck, Paperclip, CornerUpLeft, FileSpreadsheet, HandCoins, Map as MapIcon, Pencil, PencilLine, Send, Ticket as TicketIcon, Trash2, TriangleAlert, Undo2, Wallet, ShieldAlert, Copy, Gauge, Camera, CameraOff, ReceiptText, MapPinOff, CalendarRange, MessageSquare, House, Building2, CarTaxiFront, BriefcaseBusiness, Smartphone, Timer, Sunrise, Moon, Users, ChevronRight, FileText, Info } from 'lucide-react'
 import { blankDay } from '@/components/DayEditor'
 import BillView from '@/components/BillView'
 import { depOn, letterUrl } from '@/lib/deputation'
@@ -1200,7 +1200,7 @@ export function claimObservations(data: ClaimData): Obs[] {
     for (const t of d.tickets) {
       const earlier = (t as typeof t & { earlier?: Array<{ day: string; name: string; mine: boolean }> }).earlier ?? []
       if (ticketVisited(t, d.rides) === false) items.push({ kind: 'away', day, to: t.id, detail: `Ticket ${t.ticket_no} · ${t.place} is not on this day's rides` })
-      if (earlier.length) items.push({ kind: 'visit', day, to: d.rides.find(r => r.id === t.ride_id)?.id ?? t.id, detail: `Ticket ${t.ticket_no} · before on ${earlier.map(e => dn(e.day) + (e.mine ? '' : ' by ' + e.name)).join(', ')}` })
+      if (earlier.length) items.push({ kind: 'visit', day, to: d.rides.find(r => r.id === t.ride_id)?.id ?? t.id, detail: (() => { const own = earlier.filter(e => e.mine).map(e => dn(e.day)), others = earlier.filter(e => !e.mine); return `Ticket ${t.ticket_no} · ${[own.length ? `before: ${own.join(', ')}` : '', ...[...new Set(others.map(e => e.name))].map(n => `${n} on ${others.filter(e => e.name === n).map(e => dn(e.day)).join(', ')}`)].filter(Boolean).join(' · ')}` })() })
     }
   }
   /*
@@ -1280,16 +1280,24 @@ function Observations({ data, onGo }: { data: ClaimData; onGo: (id: string) => v
   const count = (l: typeof order[number], list = items) => list.filter(i => lvOf(i) === l).length
   // Each topic once, the one holding the most serious observation first.
   const worst = (list: Obs[]) => Math.min(...list.map(i => order.indexOf(lvOf(i))))
-  const topics = (Object.keys(GROUPS) as Array<keyof typeof GROUPS>).map(g => ({ g, list: sorted.filter(i => OBS[i.kind].group === g) }))
-    .filter(x => x.list.length).sort((x, y) => worst(x.list) - worst(y.list))
-  return (
+  // Observations and information in two boxes (the user, 16 Dec: "observation and information different"): the first
+  // holds what an approver checks, the second what is only good to know.
+  const box = (info: boolean) => {
+    const mine = sorted.filter(i => (lvOf(i) === 'info') === info)
+    if (!mine.length) return null
+    const levels = order.filter(l => (l === 'info') === info)
+    const topics = (Object.keys(GROUPS) as Array<keyof typeof GROUPS>).map(g => ({ g, list: mine.filter(i => OBS[i.kind].group === g) }))
+      .filter(x => x.list.length).sort((x, y) => worst(x.list) - worst(y.list))
+    return (
     <div className="card overflow-hidden">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-ink-100 bg-ink-50 px-4 py-2.5">
-        <h2 className="flex items-center gap-2 text-sm font-semibold text-ink-900"><TriangleAlert className="h-4 w-4 text-amber-600" /> Observations</h2>
+        {info
+          ? <h2 className="flex items-center gap-2 text-sm font-semibold text-ink-900"><Info className="h-4 w-4 text-sky-600" /> For information</h2>
+          : <h2 className="flex items-center gap-2 text-sm font-semibold text-ink-900"><TriangleAlert className="h-4 w-4 text-amber-600" /> Observations</h2>}
         <span className="flex flex-wrap gap-1.5">
-          {order.filter(l => count(l)).map(l => (
+          {levels.filter(l => count(l)).map(l => (
             <span key={l} className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${lv[l].chip}`}>
-              <i className={`h-1.5 w-1.5 rounded-full ${lv[l].dot}`} />{count(l)} {lv[l].label}
+              <i className={`h-1.5 w-1.5 rounded-full ${lv[l].dot}`} />{info ? count(l) : `${count(l)} ${lv[l].label}`}
             </span>
           ))}
         </span>
@@ -1335,7 +1343,9 @@ function Observations({ data, onGo }: { data: ClaimData; onGo: (id: string) => v
         )
       })}
     </div>
-  )
+    )
+  }
+  return <div className="space-y-4">{box(false)}{box(true)}</div>
 }
 
 /** Each status's colour, for the claim's header (the badge's own colours, as one strong hue). */
