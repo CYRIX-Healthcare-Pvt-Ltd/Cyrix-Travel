@@ -171,7 +171,7 @@ export function StartConfirm({ onStarted, onClose, end = false, day, restart = f
             <div className="relative h-64 overflow-hidden rounded-xl border border-ink-200 bg-ink-100">
               <div ref={box} className="absolute inset-0" />
               {!fix && !err && <div className="absolute inset-0 grid place-items-center"><Spinner className="h-6 w-6" /></div>}
-              {fix && canMove && !pin && <div className="pointer-events-none absolute left-2 top-2 z-[500] inline-flex items-center gap-1 rounded-full bg-white/95 px-2.5 py-1 text-xs font-semibold text-ink-800 shadow"><Hand className="h-3.5 w-3.5" /> Move the pin</div>}
+              {fix && canMove && !pin && <div className="pointer-events-none absolute left-2 top-2 z-[500] inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold shadow" style={{ background: "#0d9488", color: "#ffffff" }}><Hand className="h-3.5 w-3.5" /> Move the pin</div>}
             </div>
             {fix && (
               <p className="text-base font-semibold text-ink-900">{place ?? '…'} <span className="text-sm font-normal text-ink-500">± {Math.round(fix.accuracy)} m</span></p>
