@@ -70,7 +70,8 @@ export default function HomeGate({ children }: { children: ReactNode }) {
     <div className="mx-auto flex max-w-md flex-col items-center px-2 pt-6 text-center sm:pt-12">
       <span className="grid h-16 w-16 place-items-center rounded-2xl bg-emerald-100 text-emerald-700"><House className="h-8 w-8" /></span>
       <h1 className="mt-4 text-2xl font-semibold text-ink-900">Set your home</h1>
-      <p className="mt-1 text-sm text-ink-600">Every claim starts from your home.</p>
+      {/* Home is the base location of the travel policy (the user, 17 Dec). */}
+      <p className="mt-2"><span className="rounded-lg bg-blue-100 px-2.5 py-1 text-sm text-blue-800">Your base location for travel</span></p>
       {/* The user, 3 Nov: "show alert, max 3 time home can be changed in a month" (te_0103). */}
       <div className="mt-5 w-full text-left"><Alert kind="warning">Home can be changed only {changes?.limit ?? 3} times a month</Alert></div>
       <div className="mt-5 w-full space-y-3">

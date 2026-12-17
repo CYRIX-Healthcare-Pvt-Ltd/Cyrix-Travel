@@ -54,7 +54,7 @@ export default function HomePlace({ home }: { home: (Point & { set_at: string })
         <Home className="mt-0.5 h-5 w-5 shrink-0 text-cyan-700" />
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium text-cyan-900">{name === undefined ? 'Your home' : name ?? `${home.lat.toFixed(5)}, ${home.lng.toFixed(5)}`}</p>
-          <p className="mt-0.5 text-xs text-ink-600">Your home, saved on {dayDate(home.set_at)}. A trip from home is recorded from where you press Start.</p>
+          <p className="mt-0.5 text-xs text-ink-600">Home · base location, saved on {dayDate(home.set_at)}. A trip from home is recorded from where you press Start.</p>
         </div>
       </div>
       {error && <div className="mt-2.5"><Alert kind="error">{error}</Alert></div>}
