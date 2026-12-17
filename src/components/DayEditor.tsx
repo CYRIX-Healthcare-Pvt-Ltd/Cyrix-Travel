@@ -831,7 +831,8 @@ export default function DayEditor({ data, initial: raw, chosen = false, ready = 
     if (r.mode_unset) { blockers.push({ text: `Choose the mode of ${n}`, to }); if (!r.purpose) blockers.push({ text: `Choose the purpose of ${n}`, to }); continue }
     if (r.from_lat == null || r.to_lat == null) blockers.push({ text: `Pick the from and to of ${n} on the map`, to })
     const stays = r.from_lat != null && r.to_lat != null && distanceKm({ lat: r.from_lat, lng: r.from_lng! }, { lat: r.to_lat, lng: r.to_lng! }) < 0.15
-    if (stays) blockers.push({ text: `${n[0].toUpperCase() + n.slice(1)} starts and ends at ${(r.to_name ?? '').split(',')[0]}: change its To`, to })
+    // A special duty day may start and end at the same place (te_0188; the user, 17 Dec: Pampa Road to Pampa Road).
+    if (stays && !duty) blockers.push({ text: `${n[0].toUpperCase() + n.slice(1)} starts and ends at ${(r.to_name ?? '').split(',')[0]}: change its To`, to })
     else if (m.perKm && !r.claimed_km) blockers.push({ text: `Type the km of ${n}`, to })
     // The band itself is not shown, or everyone types its top (the user, 26 Oct: "dont show them this").
     else if (m.perKm && kmOff(r) && lockedKm(r) == null) blockers.push({ text: googleBand(r) ? `The km of ${n} must be ${km(kmBand(r)!.lo)} to ${km(kmBand(r)!.hi)}` : `The km of ${n} does not match the map (${km(r.map_km)})`, to })
@@ -1611,7 +1612,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, ready = 
           title={picking.end === 'from' ? 'From' : 'To'}
           start={picking.end === 'from' ? (ride.from_lat != null ? { name: ride.from_name!, lat: ride.from_lat, lng: ride.from_lng! } : null) : (ride.to_lat != null ? { name: ride.to_name!, lat: ride.to_lat, lng: ride.to_lng! } : null)}
           near={picking.end === 'to' && ride.from_lat != null ? { name: ride.from_name ?? '', lat: ride.from_lat, lng: ride.from_lng! } : null}
-          other={picking.end === 'to'
+          other={duty ? null : picking.end === 'to'
             ? (ride.from_lat != null ? { name: ride.from_name ?? '', lat: ride.from_lat, lng: ride.from_lng! } : null)
             : (ride.to_lat != null ? { name: ride.to_name ?? '', lat: ride.to_lat, lng: ride.to_lng! } : null)}
           quick={nearQuick}

@@ -1,5 +1,7 @@
 // First of all: storage the browser refuses must not crash the page (lib/safeStorage).
 import './lib/safeStorage'
+import { keepListPlace } from './lib/keepListPlace'
+keepListPlace()   // back to a list lands where you were (17 Dec)
 import { startSessionGuard } from './lib/sessionGuard'
 import { AskProvider } from '@/components/Ask'
 import { startIdleSignOut } from './lib/idleSignOut'
