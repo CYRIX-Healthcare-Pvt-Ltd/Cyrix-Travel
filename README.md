@@ -49,7 +49,7 @@ their settings live in Supabase, not here.
 
 ## Database
 
-Migrations are in `supabase/migrations` (`te_0001` … `te_0215` as of 16 Dec 2026), applied by
+Migrations are in `supabase/migrations` (`te_0001` … `te_0217` as of 17 Dec 2026), applied by
 hand one at a time, in order. `te_0001`–`te_0011` built the first,
 trip-tracking design; `te_0012` replaced it with claims by the day and left the
 old `travel_*` tables in place, unread. Every write goes through a `te_*`
@@ -81,6 +81,8 @@ Travel Desk's and admins').
 | te_0213 | A bill that only looks like an earlier one is marked for the approvers instead of refused, unless its bill number, amount or date differ (the bill reader reads the date too) |
 | te_0214 | Send several claims to the manager at once from My claims; older days with proof can be added later |
 | te_0215 | Late counts from the visit day: a claim is due a month after its oldest day, then 10/20/30% (SW Admin's "Submit by day of next month" setting is gone) |
+| te_0216 | Start my day missed: ride 1 From offers where the day before ended; a first ride far from home and that end is a yellow observation (test logins first) |
+| te_0217 | After midnight a photo from any camera goes to the day before while it is open and today is not started |
 | te_0158, te_0183 | Feedback by voice; SW Admin replies, shown under Your last feedback with a red count on the mic |
 
 ## Deploy
