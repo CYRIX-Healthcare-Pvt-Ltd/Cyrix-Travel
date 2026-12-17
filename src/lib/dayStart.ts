@@ -57,6 +57,9 @@ const yesterday = () => { const d = new Date(); d.setDate(d.getDate() - 1); retu
 export const useMyDay = () => useQuery({
   queryKey: ['te_my_day'],
   staleTime: 60_000,
+  // Asked again just after midnight in India, so a page left open shows the day before's camera (te_0217; E1997, 17 Dec).
+  refetchInterval: () => { const ist = (Date.now() + 5.5 * 3600_000) % 86_400_000; return Math.max(60_000, 86_400_000 - ist + 5_000) },
+  refetchIntervalInBackground: true,
   queryFn: async () => {
     const { data, error } = await supabase.rpc('te_my_day')
     if (error) throw new Error(friendlyError(error))
