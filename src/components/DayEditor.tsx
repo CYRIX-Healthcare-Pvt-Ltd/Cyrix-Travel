@@ -30,7 +30,7 @@ import { hotelQueries, ticketQueries, type HotelStay, type TicketRoute } from '@
 import { useAuth } from '@/contexts/AuthContext'
 import {
   autoAfterBike, autoOver, DA_KINDS, DA_LOOKS, daKindsFor, isAurum, expenseIcon, expenseKinds, expenseRole, expenseTone, purposeLook, kmWay, autoDa, districtOf, MODES, daFor, hotelLimit, isBreakdown, km, kmCanReach, kmChanged, kmRange, money, monthName, needsBill, newId,
-  rpc, kmOutFromHome, areaOf, billMatches, billRead, companyOf, dayTotal, distanceKm, lookupPlace, outOfPolicy, rideAmount, roadKm, visitedPlaces, type ClaimData, type ReturnLeg, type Day, type DaKind, type ModeCode, type MoreTicket, type Place, type Ride, shortExtra, roadBand, mapBand, dayExtra, roadWhyPct, setRoadRules, walkFor, stayOf, stayShares, addDay, nightsBetween } from '@/lib/claims'
+  rpc, endBefore, kmOutFromHome, areaOf, billMatches, billRead, companyOf, dayTotal, distanceKm, lookupPlace, outOfPolicy, rideAmount, roadKm, visitedPlaces, type ClaimData, type ReturnLeg, type Day, type DaKind, type ModeCode, type MoreTicket, type Place, type Ride, shortExtra, roadBand, mapBand, dayExtra, roadWhyPct, setRoadRules, walkFor, stayOf, stayShares, addDay, nightsBetween } from '@/lib/claims'
 import { depOn, sameState } from '@/lib/deputation'
 import { dutyNear, dutyOn } from '@/lib/duty'
 
@@ -968,7 +968,14 @@ export default function DayEditor({ data, initial: raw, chosen = false, ready = 
     all place is boring"): within 30 km of the ride's other end, the room stay first, then nearest first, six at most;
     Home always, last when far. Nothing to measure from: as before.
   */
+  // A missed Start my day (te_0216; test logins first): ride 1's From offers where the day before ended, first.
+  const endedChip = (() => {
+    if (!ride || !picking || picking.end !== 'from' || !noProof || !d.day || !isTestLogin(c.ecode) || d.rides[0]?.id !== ride.id) return null
+    const e = endBefore(data, d.day)
+    return e ? { name: startName(e), lat: e.lat, lng: e.lng, label: 'Where your day ended' } : null
+  })()
   const nearQuick = (() => {
+    if (endedChip) return [endedChip, ...quick.filter(q => distanceKm(q, endedChip) > 0.05)]
     if (!ride || !picking) return quick
     const pt = picking.end === 'to' ? (ride.from_lat != null ? { lat: ride.from_lat, lng: ride.from_lng! } : null) : (ride.to_lat != null ? { lat: ride.to_lat, lng: ride.to_lng! } : null)
     const at = pt ?? (startPlace ? { lat: startPlace.lat, lng: startPlace.lng } : null)

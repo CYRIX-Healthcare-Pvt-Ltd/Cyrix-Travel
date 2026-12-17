@@ -272,6 +272,8 @@ export interface ClaimData {
   day_start_from?: string | null; day_starts?: DayStart[]
   /** The claimant's saved home and home circle in metres (te_0180), for how far from home each day started. */
   home_ll?: { lat: number; lng: number } | null; home_limit?: number
+  /** The last End my day before the claim's month (te_0216). */
+  end_before?: DayStart | null
   /** End my day (te_0109): the day it is asked from, and the claim month's ends. */
   day_end_from?: string | null; day_ends?: DayStart[]
   /** Restart my day (te_0170): when, where, why, and the end it replaced. */
@@ -1434,11 +1436,11 @@ export const useMyClaims = () => useQuery({
 })
 export const useClaim = (id: string | undefined) => useQuery({
   queryKey: ['te_claim', id], enabled: !!id,
-  queryFn: () => Promise.all([rpc<ClaimData>('te_claim', { p_claim: id }), rpc<VehicleSpan[]>('te_claim_vehicles', { p_claim: id }), rpc<{ home?: { lat: number; lng: number } | null; home_limit?: number; from: string | null; starts: DayStart[]; end_from?: string | null; end_first_from?: string | null; ends?: DayStart[]; restarts?: Array<DayStart & { reason: string; ended_at: string }> }>('te_claim_starts', { p_claim: id }), rpc<string[]>('te_ticket_purposes')]).then(([d, v, s, tp]) => {
+  queryFn: () => Promise.all([rpc<ClaimData>('te_claim', { p_claim: id }), rpc<VehicleSpan[]>('te_claim_vehicles', { p_claim: id }), rpc<{ home?: { lat: number; lng: number } | null; home_limit?: number; from: string | null; starts: DayStart[]; end_from?: string | null; end_first_from?: string | null; ends?: DayStart[]; end_before?: DayStart | null; restarts?: Array<DayStart & { reason: string; ended_at: string }> }>('te_claim_starts', { p_claim: id }), rpc<string[]>('te_ticket_purposes')]).then(([d, v, s, tp]) => {
     setTicketPurposes(tp ?? null)
     d.vehicles = v ?? []
     d.day_start_from = s?.from ?? null; d.day_starts = s?.starts ?? []
-    d.home_ll = s?.home ?? null; d.home_limit = s?.home_limit ?? 3000
+    d.home_ll = s?.home ?? null; d.home_limit = s?.home_limit ?? 3000; d.end_before = s?.end_before ?? null
     d.day_end_from = s?.end_from ?? null; d.day_ends = s?.ends ?? []; d.day_restarts = s?.restarts ?? []; d.end_first_from = s?.end_first_from ?? null
     d.purposes = alphabetical(d.purposes ?? [], p => p)
     if (d.expense_kinds) d.expense_kinds = alphabetical(d.expense_kinds, k => k.label)
@@ -1525,4 +1527,10 @@ export function kmOutFromHome(rides: Array<Pick<Ride, 'from_lat' | 'from_lng' | 
   let best = 0
   rides.forEach(r => { if (r.to_lat != null && r.to_lng != null) best = Math.max(best, distanceKm(home, { lat: r.to_lat, lng: r.to_lng })) })
   return best
+}
+
+/** Where the day before ended: the last End my day before this day (te_0216; the user, 17 Dec). */
+export function endBefore(data: Pick<ClaimData, 'day_ends' | 'end_before'>, day: string): DayStart | null {
+  const ends = (data.day_ends ?? []).filter(e => (e.day ?? '') < day).sort((a, b) => ((a.day ?? '') + a.at < (b.day ?? '') + b.at ? 1 : -1))
+  return ends[0] ?? data.end_before ?? null
 }

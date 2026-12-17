@@ -26,6 +26,8 @@ import {
   useClaim, useClaimAction, type ClaimData, type Day, type ModeCode, type Ride, type SharedRide, shortExtra, dayExtra, roadWhyPct, setRoadRules,
   autoAfterBike, autoOver, stayOf,
 } from '@/lib/claims'
+import { endBefore } from '@/lib/claims'
+import { isTestLogin } from '@/lib/routeShots'
 
 /*
   One month's claim (the user, 17 Oct): the header from the employee record, the day cards, each
@@ -899,6 +901,9 @@ export const OBS = {
   nostart:  { title: 'Day not started in the app', level: 'check', icon: Sunrise, group: 'start' },
   startfar: { title: 'Day started away from home', level: 'check', icon: Sunrise, group: 'start' },
   startoff: { title: 'First ride not from where the day started', level: 'approve', icon: Sunrise, group: 'start' },
+  // Start my day missed and ride 1 from a place far from home and from where the day before ended (te_0216; the user,
+  // 17 Dec: "red mark only ... in yellow observation").
+  startelse: { title: 'Start my day missed · first ride from elsewhere', level: 'check', icon: Sunrise, group: 'start' },
   latenight: { title: 'Late night work', level: 'check', icon: Moon, group: 'start' },
   noend:    { title: 'Day not ended in the app', level: 'check', icon: Sunset, group: 'start' },
   // Red from 10 Nov (te_0147; the user, 10 Nov: "add the red mark only"); days before it stay to check.
@@ -1152,6 +1157,12 @@ export function claimObservations(data: ClaimData): Obs[] {
       with rides and no start, a start more than 3 km from home (after a room stay, said so), a first ride from elsewhere.
     */
     const st = data.day_starts?.find(s => s.day === d.day), first = d.rides[0]
+    if (!st && d.start_skip != null && first?.from_lat != null && isTestLogin(data.claim.ecode)) {
+      const p = { lat: first.from_lat, lng: first.from_lng! }, lim = (data.home_limit ?? 3000) / 1000
+      const fromHome = data.home_ll ? distanceKm(data.home_ll, p) : null, e = endBefore(data, d.day), fromEnd = e ? distanceKm(e, p) : null
+      if ((fromHome == null || fromHome > lim) && (fromEnd == null || fromEnd > lim) && (fromHome != null || fromEnd != null))
+        items.push({ kind: 'startelse', day, to: first.id, detail: [`From ${short(first.from_name)}`, fromHome != null ? `${km(fromHome)} from home` : null, fromEnd != null ? `${km(fromEnd)} from where the day before ended` : null].filter(Boolean).join(' · ') })
+    }
     if (first && data.day_start_from && d.day >= data.day_start_from && !st) items.push({ kind: 'nostart', day, to: first.id, detail: `First ride from ${short(first.from_name)}` })
     if (st && st.home_m != null && st.home_m > homeLimit(st)) {
       const before = data.days.find(x => x.day === new Date(new Date(d.day + 'T00:00:00').getTime() - 86_400_000).toLocaleDateString('en-CA'))
