@@ -255,8 +255,10 @@ export default function ClaimPage() {
       {(() => {
         const from = (window.history.state?.usr ?? null) as { from?: string; person?: string; name?: string } | null
         const fin = !c.mine && from?.from === 'finance'
-        const to = fin ? from!.person ?? '/finance' : c.mine ? '/claims' : '/approvals'
-        const label = fin ? (from!.person ? from!.name ?? 'Back' : 'Finance') : c.mine ? 'My claims' : 'Approvals'
+        // Opened from a person's page in Approvals: back to that person (the user, 17 Dec).
+        const person = !c.mine && from?.from === 'approvals' && from.person ? from.person : null
+        const to = person ?? (fin ? from!.person ?? '/finance' : c.mine ? '/claims' : '/approvals')
+        const label = person ? from!.name ?? 'Back' : fin ? (from!.person ? from!.name ?? 'Back' : 'Finance') : c.mine ? 'My claims' : 'Approvals'
         return <Link to={to} state={fin ? { from: 'finance' } : undefined} className="inline-flex items-center gap-1 text-sm text-ink-500 hover:text-ink-800"><ArrowLeft className="h-4 w-4" /> {label}</Link>
       })()}
 

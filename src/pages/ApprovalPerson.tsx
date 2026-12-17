@@ -23,7 +23,8 @@ export default function ApprovalPerson() {
   // From Finance (te_0197): its claims open with the way back to this page and on to Finance.
   const here = useLocation()
   const fin = (here.state as { from?: string } | null)?.from === 'finance'
-  const openClaim = (claim: string) => go(`/claim/${claim}`, fin ? { state: { from: 'finance', person: here.pathname + here.search, name: 'Back' } } : undefined)
+  // Back from the claim comes to this person's page, from Approvals too (the user, 17 Dec: it went to the main list).
+  const openClaim = (claim: string) => go(`/claim/${claim}`, { state: { from: fin ? 'finance' : 'approvals', person: here.pathname + here.search, name: all[0]?.name ?? 'Back' } })
   // All the person's claims, not only among the newest 200 (te_0206); by employee code from Summary, everyone's.
   const { data, isLoading } = useInboxAll(null, null, id && /^[0-9a-f-]{36}$/i.test(id) ? id : null)
   const qc = useQueryClient()
