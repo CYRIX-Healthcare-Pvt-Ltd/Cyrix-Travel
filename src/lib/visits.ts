@@ -21,6 +21,8 @@ export interface VisitPhoto {
   place: string | null; path: string | null
   /** The phone it was taken on: the app's own id for that phone and its model (te_0086). */
   device_id?: string | null; device?: string | null
+  /** Put in by SW Admin to mend a bug (te_0218): the claim page says so. */
+  admin_note?: string | null
   /** The claim it stands on: its number, 'draft', or none (te_my_photos only). */
   on?: string | null
   /** How he came and why, asked when it was taken (te_0200; te_my_photos only). */

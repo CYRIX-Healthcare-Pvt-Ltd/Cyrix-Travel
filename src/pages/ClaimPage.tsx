@@ -894,6 +894,8 @@ export const OBS = {
   routeedit: { title: 'Google Maps screenshot of other places', level: 'approve', icon: MapPinOff, group: 'km' },
   nophoto:  { title: 'Visit photo not possible', level: 'approve', icon: CameraOff, group: 'photos' },
   startskip: { title: 'Start my day missed',      level: 'approve', icon: CameraOff, group: 'photos' },
+  // A photo SW Admin put in to mend a bug (te_0218; the user, 18 Dec: "in observation say added by software admin due to bug").
+  adminphoto: { title: 'Visit photo added by Software Admin', level: 'info', icon: Camera, group: 'photos' },
   photoyet: { title: 'No visit photo', level: 'check', icon: CameraOff, group: 'photos' },
   photolate: { title: 'Visit photo uploaded later', level: 'check', icon: Camera, group: 'photos' },
   photophone: { title: 'Visit photo from another phone', level: 'approve', icon: Smartphone, group: 'photos' },
@@ -999,6 +1001,8 @@ export function claimObservations(data: ClaimData): Obs[] {
   for (const d of data.days) {
     const day = dn(d.day)
     if (d.start_skip) items.push({ kind: 'startskip', day, to: d.id, detail: `From ${short(d.rides[0]?.from_name ?? null)} · “${d.start_skip}”` })
+    for (const v of (data.visit_photos ?? []).filter(x => x.day === d.day && x.admin_note))
+      items.push({ kind: 'adminphoto', day, to: d.id, detail: `${short(v.place)} · ${new Date(v.shot_at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' })} · ${v.admin_note}` })
     const shots = matchPhotos(d.rides, d.day, data.visit_photos, setup, endOf(data.day_ends, d.day))
     /*
       An auto or taxi on a day the person rode their own bike (the user, 5 Nov: "he went 52 km in bike, then just for
