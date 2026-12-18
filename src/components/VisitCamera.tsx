@@ -5,7 +5,7 @@ import { Spinner } from '@/components/ui'
 import FixAccess from '@/components/FixAccess'
 import { onlyApproximate, PRECISE_HELP, type Fix } from '@/lib/geo'
 import { testPlacesOn, testSpot, testSpotUsed } from '@/lib/testPlaces'
-import { deviceId, deviceName, grab, onComputer, newPending, queuePhoto, sendPhoto, stamp, stampPlace, pathOf } from '@/lib/visits'
+import { deviceId, deviceName, grab, onComputer, newPending, queuePhoto, sendPhoto, stamp, stampPlace, pathOf, tooDark } from '@/lib/visits'
 
 /*
   The app's own camera (the user, 28 Oct: "no upload option only camera"): a live view and a shutter, no file picker,
@@ -14,6 +14,13 @@ import { deviceId, deviceName, grab, onComputer, newPending, queuePhoto, sendPho
 */
 /** Within this many metres a photo can be taken, as Start my day (te_0107). */
 const CLOSE_M = 500
+/** A reading older than this is read again at the press (the user, 18 Dec: an open camera kept an old place, as an open page kept the day before). */
+const FRESH_MS = 20_000
+
+/** One fresh reading, now. */
+const readNow = () => new Promise<Fix>((ok, no) => navigator.geolocation.getCurrentPosition(
+  p => ok({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy }), no,
+  { enableHighAccuracy: true, maximumAge: 0, timeout: 15_000 }))
 
 /** How to switch the camera back on, for the browser in use. */
 function cameraSteps(): React.ReactNode[] {
@@ -38,6 +45,19 @@ export default function VisitCamera({ onClose, onDone, forDay }: { forDay?: stri
   // "not allowed" for every camera failure, including one that was only busy).
   const [camErr, setCamErr] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
+  // The last press found a frame that shows nothing (lens covered): said softly above the button.
+  const [dark, setDark] = useState(false)
+  // When the last reading came, and a count bumped when the page comes back into view (camera and location start again).
+  const fixAt = useRef(0)
+  const [wake, setWake] = useState(0)
+  useEffect(() => {
+    const back = () => {
+      if (document.visibilityState !== 'visible') return
+      setFix(null); fixAt.current = 0; setLive(false); setWake(w => w + 1); setAttempt(a => a + 1)
+    }
+    document.addEventListener('visibilitychange', back)
+    return () => document.removeEventListener('visibilitychange', back)
+  }, [])
   /*
    * Whether the phone lets this page use the camera, asked before the camera starts (the user, 26 Nov: a pop-up only
    * when the camera is opened). Blocked → how to switch it on; never asked → a button that brings up the phone's own
@@ -113,14 +133,14 @@ export default function VisitCamera({ onClose, onDone, forDay }: { forDay?: stri
 
   useEffect(() => {
     // E9999's three test places, in turn.
-    if (testPlacesOn(employee?.ecode)) { setFix(testSpot()); return }
+    if (testPlacesOn(employee?.ecode)) { setFix(testSpot()); fixAt.current = Date.now(); return }
     const watch = navigator.geolocation?.watchPosition(
-      p => setFix({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy }),
+      p => { setFix({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy }); fixAt.current = Date.now() },
       e => setErr(e.code === e.PERMISSION_DENIED ? 'Location is switched off for this page. Allow location in the browser, then try again.' : 'Your location could not be read. Step outside or wait a moment.'),
       { enableHighAccuracy: true, maximumAge: 0, timeout: 30_000 },
     )
     return () => { if (watch != null) navigator.geolocation.clearWatch(watch) }
-  }, [])
+  }, [wake])
   useEffect(() => () => { if (shot) URL.revokeObjectURL(shot.url) }, [shot])
 
   // The phone's model where the browser tells it, and its own id's first four, so two phones alike still differ on the photo.
@@ -139,8 +159,23 @@ export default function VisitCamera({ onClose, onDone, forDay }: { forDay?: stri
   const desk = onComputer() && !['E6666', 'E7777', 'E8888', 'E9999'].includes((employee?.ecode ?? '').toUpperCase())
   const take = async () => {
     if (!video.current || !fix || !exact || !employee) return
+    // A camera not showing live pictures (the page just came back, the phone was locked) starts again first.
+    const track = (video.current.srcObject as MediaStream | null)?.getVideoTracks()[0]
+    if (!track || track.readyState !== 'live' || video.current.readyState < 2 || !video.current.videoWidth) {
+      setLive(false); setAttempt(a => a + 1); return
+    }
     setBusy('taking'); setErr(null)
-    const at = new Date(), here = fix, frame = grab(video.current)
+    const at = new Date(), frame = grab(video.current)
+    // A frame that shows nothing (lens covered, phone in a pocket) is not taken (the user, 18 Dec).
+    if (tooDark(frame)) { setDark(true); setBusy(null); return }
+    setDark(false)
+    // The place where the button is pressed: a reading older than 20 s is read again now.
+    let here: Fix = fix
+    if (!testPlacesOn(employee?.ecode) && Date.now() - fixAt.current > FRESH_MS) {
+      try { here = await readNow() } catch { here = { ...fix, accuracy: Infinity } }
+      if (!(here.accuracy <= CLOSE_M)) { setFix(null); fixAt.current = 0; setBusy(null); return }
+      setFix(here); fixAt.current = Date.now()
+    }
     try {
       const place = await stampPlace(here)
       const blob = await stamp(frame, at, here, place, `${employee.full_name} · ${employee.ecode}`, phone, forDay)
@@ -174,7 +209,7 @@ export default function VisitCamera({ onClose, onDone, forDay }: { forDay?: stri
         <video ref={video} playsInline muted className={`absolute inset-0 h-full w-full object-cover ${shot ? 'invisible' : ''}`} />
         {shot && <img src={shot.url} alt="The visit photo" className="absolute inset-0 h-full w-full object-contain" />}
         {desk && <p role="alert" className="absolute inset-x-4 top-4 rounded-xl bg-cyrixRed-600 px-4 py-3 text-center text-sm font-semibold">Visit photos are taken on a phone. Open Cyra on your phone</p>}
-        {!live && !err && !camErr && !shot && (access === 'ok' || access === 'checking') && <div className="absolute inset-0 grid place-items-center"><Spinner /></div>}
+        {!live && !err && !camErr && !shot && (access === 'ok' || access === 'checking') && <div className="absolute inset-0 grid place-items-center"><span className="flex flex-col items-center gap-2 text-xs text-white/70"><Spinner />Starting the camera…</span></div>}
         {(access === 'blocked' || access === 'ask') && !shot && (
           <div className="absolute inset-0 flex items-end bg-black/50">
             <div role="dialog" aria-modal="true" className="w-full rounded-t-2xl bg-surface p-5 text-ink-900">
@@ -209,6 +244,7 @@ export default function VisitCamera({ onClose, onDone, forDay }: { forDay?: stri
       <div className="space-y-3 px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3">
         {!err && !exact && onlyApproximate(fix) && <p role="alert" className="rounded-lg bg-cyrixRed-600/90 px-3 py-2 text-center text-sm font-medium">{PRECISE_HELP.replace(', then press Try again', '')}<FixAccess className="!bg-white !text-cyrixRed-700" /></p>}
         {err && <p role="alert" className="rounded-lg bg-cyrixRed-600/90 px-3 py-2 text-center text-xs font-medium">{err}</p>}
+        {dark && !shot && !err && <p role="status" className="rounded-lg bg-amber-600/90 px-3 py-2 text-center text-xs font-medium">Too dark, nothing can be seen. Point the camera at the place.</p>}
         {camErr && !shot && (
           <div role="alert" className="flex items-center gap-2 rounded-lg bg-cyrixRed-600/90 px-3 py-2">
             <p className="flex-1 text-xs font-medium">{camErr}</p>

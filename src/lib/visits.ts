@@ -263,6 +263,25 @@ export function grab(video: HTMLVideoElement) {
   return cv
 }
 
+/**
+ * A frame that shows nothing: dark and even all over, as from a covered lens or a phone in a pocket (the user, 18 Dec:
+ * E2161's blank visit photos). A night photo with any light in it is not. Measured on a 64 px copy: the brightness
+ * (0–255) and how much it varies. Never blocks if it cannot be measured.
+ */
+export const DARK_MEAN = 60, DARK_SPREAD = 8
+export function tooDark(cv: HTMLCanvasElement) {
+  try {
+    const W = 64, H = Math.max(1, Math.round((64 * cv.height) / cv.width))
+    const s = document.createElement('canvas'); s.width = W; s.height = H
+    const g = s.getContext('2d', { willReadFrequently: true })!; g.drawImage(cv, 0, 0, W, H)
+    const d = g.getImageData(0, 0, W, H).data
+    let sum = 0, sq = 0, n = 0
+    for (let i = 0; i < d.length; i += 4) { const y = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; sum += y; sq += y * y; n++ }
+    const mean = sum / n, spread = Math.sqrt(Math.max(0, sq / n - mean * mean))
+    return mean < DARK_MEAN && spread < DARK_SPREAD
+  } catch { return false }
+}
+
 /** The date, time, place, point, who and on which phone, printed along the frame's foot. */
 /** `trip`: the day before, for a visit of its trip after midnight ("Trip of 3 Nov"). */
 export function stamp(cv: HTMLCanvasElement, at: Date, fix: Fix, place: string | null, who: string, phone?: string | null, trip?: string | null) {
