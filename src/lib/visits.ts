@@ -268,7 +268,9 @@ export function grab(video: HTMLVideoElement) {
  * E2161's blank visit photos). Detail is how much neighbouring points differ on a 64 px copy: light glowing round a
  * finger is smooth (about 2), a real scene, even at night, has edges. Never blocks if it cannot be measured.
  */
-export const DARK_MEAN = 70, DARK_DETAIL = 3
+// SHARP: points where the next one is 40+ brighter or darker; a lit object (a screen, a lamp) in a dark room has many,
+// a glow through a finger 3 or so (18 Dec tests) - such a photo is taken.
+export const DARK_MEAN = 70, DARK_DETAIL = 3, DARK_SHARP = 12
 export function tooDark(cv: HTMLCanvasElement) {
   try {
     const W = 64, H = Math.max(2, Math.round((64 * cv.height) / cv.width))
@@ -276,11 +278,12 @@ export function tooDark(cv: HTMLCanvasElement) {
     const g = s.getContext('2d', { willReadFrequently: true })!; g.drawImage(cv, 0, 0, W, H)
     const d = g.getImageData(0, 0, W, H).data
     const L = (x: number, y: number) => { const i = (y * W + x) * 4; return 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2] }
-    let sum = 0, edge = 0, n = 0
+    let sum = 0, edge = 0, n = 0, sharp = 0
     for (let y = 0; y < H - 1; y++) for (let x = 0; x < W - 1; x++) {
-      const v = L(x, y); sum += v; edge += Math.abs(v - L(x + 1, y)) + Math.abs(v - L(x, y + 1)); n++
+      const v = L(x, y), a = Math.abs(v - L(x + 1, y)), b = Math.abs(v - L(x, y + 1))
+      sum += v; edge += a + b; n++; if (Math.max(a, b) > 40) sharp++
     }
-    return sum / n < DARK_MEAN && edge / n < DARK_DETAIL
+    return sum / n < DARK_MEAN && edge / n < DARK_DETAIL && sharp < DARK_SHARP
   } catch { return false }
 }
 
