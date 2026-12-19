@@ -8,8 +8,8 @@ import type { Employee } from '@/contexts/AuthContext'
   travel module and camera"). The page comes from the copy app.cyrix.in/push-sw.js?offline=1 keeps; the person is the
   one the last online visit kept; only the visit camera works, and its photos wait on the phone. Test logins first.
 */
-const TEST = new Set(['E6666', 'E7777', 'E8888', 'E9999'])
-export const offlineOn = (ecode?: string | null) => !!ecode && TEST.has(ecode.toUpperCase())
+// Everybody since 19 Dec (the user: "Push to all"); test logins only before.
+export const offlineOn = (ecode?: string | null) => !!ecode
 
 const KEY = 'cyrix.offline.travel'
 type Kept = { uid: string; employee: Employee }
