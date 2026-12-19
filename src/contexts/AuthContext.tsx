@@ -55,7 +55,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const load = useCallback(async (uid: string | undefined) => {
     if (!uid) {
       setEmployee(null); setIsSwAdmin(false); setRoles([]); setHasAccess(false)
-      return
+      return true
     }
     // Filtered to this person explicitly: the employees policy also shows
     // your manager and your reports.
@@ -67,28 +67,41 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setEmployee(me)
     if (me) { rememberEmployee(uid, me); void offlineWorker(me.ecode) }
     setHasAccess(access.data === true)
+    // Both refused for want of a connection: the server was never reached.
+    if (emp.error && access.error) return false
     if (me) {
       const { data: roles } = await supabase.from('user_roles').select('role').eq('employee_id', me.id)
       setIsSwAdmin((roles ?? []).some(r => r.role === 'sw_admin' || r.role === 'super_admin'))
       setRoles((roles ?? []).map(r => r.role as string))
     } else setIsSwAdmin(false)
+    return true
   }, [])
 
   useEffect(() => {
     let alive = true
     // No data or Wi-Fi: the person the last online visit kept, nothing asked of the server.
-    const off = navigator.onLine === false ? offlineStart() : null
-    if (off) {
+    const kept = () => {
+      const off = offlineStart()
+      if (!off) return false
       signedInAs.current = off.session.user.id
       setSession(off.session); setEmployee(off.employee); setHasAccess(true); setOffline(true); setLoading(false)
-      return () => { alive = false }
+      return true
     }
-    supabase.auth.getSession().then(async ({ data }) => {
-      if (!alive) return
+    if (navigator.onLine === false && kept()) return () => { alive = false }
+    // Signal bars but no internet: the phone still says online. Nothing back
+    // in 10 s, or the server not reached, is taken as offline too.
+    let settled = false
+    const slow = window.setTimeout(() => { if (alive && !settled && kept()) settled = true }, 10000)
+    supabase.auth.getSession().then(async ({ data, error }) => {
+      if (!alive || settled) return
+      if (!data.session && error && kept()) { settled = true; window.clearTimeout(slow); return }
       signedInAs.current = data.session?.user.id ?? null
       setSession(data.session)
-      await load(data.session?.user.id)
-      if (alive) setLoading(false)
+      const reached = await load(data.session?.user.id)
+      if (!alive || settled) return
+      settled = true; window.clearTimeout(slow)
+      if (!reached && kept()) return
+      setLoading(false)
     })
     const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {
       if (!s) {
@@ -113,7 +126,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       setSession(s)
     })
-    return () => { alive = false; sub.subscription.unsubscribe() }
+    return () => { alive = false; window.clearTimeout(slow); sub.subscription.unsubscribe() }
   }, [load, qc])
 
   // Somebody else, or nobody, in another tab on this origin: start again as whoever is there now.
