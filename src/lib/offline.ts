@@ -26,7 +26,12 @@ export function rememberEmployee(uid: string, e: Employee) {
 export function offlineStart(): { session: Session; employee: Employee } | null {
   try {
     const session = JSON.parse(localStorage.getItem(SESSION_KEY) ?? 'null') as Session | null
-    const kept = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Kept | null
+    let kept = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Kept | null
+    // Travel not opened online since: the person the portal kept (cyrix.offline.portal, with the employee id).
+    if (!kept) {
+      const p = JSON.parse(localStorage.getItem('cyrix.offline.portal') ?? 'null') as { uid: string; id?: string; ecode: string; full_name: string } | null
+      if (p?.id) kept = { uid: p.uid, employee: { id: p.id, ecode: p.ecode, full_name: p.full_name, designation: null, avatar: null } as Employee }
+    }
     if (!session?.user?.id || !kept || kept.uid !== session.user.id || !offlineOn(kept.employee.ecode)) return null
     return { session, employee: kept.employee }
   } catch { return null }
