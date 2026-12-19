@@ -7,6 +7,8 @@ import { Alert, PageLoader, Spinner } from '@/components/ui'
 import Shell from '@/components/Shell'
 import { Logo } from '@/components/Logo'
 import { lazyRoute } from '@/lib/lazyRoute'
+// In the main file, not a chunk: with no internet only what came with the page can open.
+import OfflineTravel from '@/components/OfflineTravel'
 
 const Months  = lazyRoute(() => import('@/pages/Months'))
 const Claim   = lazyRoute(() => import('@/pages/ClaimPage'))
@@ -21,7 +23,7 @@ const VisitPhotos = lazyRoute(() => import('@/pages/VisitPhotos'))
 const Finance = lazyRoute(() => import('@/pages/Finance'))
 
 export default function App() {
-  const { session, loading, hasAccess, isAdmin, isDesk, isFinance } = useAuth()
+  const { session, loading, hasAccess, isAdmin, isDesk, isFinance, offline } = useAuth()
 
   /*
     The pages a tap opens next, fetched while the phone is idle after the first screen, so a tap waits only for its
@@ -38,6 +40,7 @@ export default function App() {
   }, [session, hasAccess])
 
   if (loading) return <PageLoader />
+  if (offline) return <OfflineTravel />
   if (!session) return <SignInElsewhere />
   if (!hasAccess) return <NotGiven />
 

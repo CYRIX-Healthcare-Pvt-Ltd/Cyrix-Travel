@@ -246,6 +246,8 @@ export function usePhotoUrls(paths: Array<string | null | undefined>, small = fa
  * 150 m with the spot's area, else what the map calls the spot (a canteen or a helipad inside the hospital, at times).
  */
 export async function stampPlace(fix: Fix) {
+  // No internet: the point only (the place name is looked up online).
+  if (navigator.onLine === false) return null
   const { data } = await supabase.rpc('te_visit_place', { p_lat: fix.lat, p_lng: fix.lng })
   if (typeof data === 'string' && data.trim()) return data.trim()
   const [hospital, n] = await Promise.all([hospitalAt(fix), placeName(fix)])

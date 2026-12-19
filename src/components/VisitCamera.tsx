@@ -187,6 +187,12 @@ export default function VisitCamera({ onClose, onDone, forDay }: { forDay?: stri
     setBusy('sending'); setErr(null)
     const p = newPending(shot.blob, employee.id, shot.fix, shot.at, shot.place, forDay)
     const where = { lat: shot.fix.lat, lng: shot.fix.lng, place: shot.place, path: pathOf(p) }
+    // No internet at all: straight to the phone's queue (sending first waited on the sign-in being renewed, 19 Dec).
+    if (navigator.onLine === false) {
+      await queuePhoto(p)
+      onDone('No signal. The photo is kept on this phone and goes by itself when the signal is back', true, where)
+      return
+    }
     try { await sendPhoto(p); if (testPlacesOn(employee?.ecode)) testSpotUsed(); onDone('Photo saved', false, where) }
     catch (e) {
       if ((e as { refused?: boolean }).refused) { setErr((e as Error).message); setBusy(null); return }

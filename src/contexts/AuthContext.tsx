@@ -4,6 +4,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query'
 import type { Session } from '@supabase/supabase-js'
 import { supabase, SESSION_KEY } from '@/lib/supabase'
+import { offlineStart, offlineWorker, rememberEmployee } from '@/lib/offline'
 
 /**
  * Who is here. As in every module on app.cyrix.in, the portal owns signing
@@ -32,6 +33,8 @@ interface AuthState {
   /** May open the module: given it in SW Admin. */
   hasAccess: boolean
   loading: boolean
+  /** Opened with no data or Wi-Fi from the offline copy: only the visit camera (lib/offline, test logins). */
+  offline: boolean
   signOut: () => Promise<void>
 }
 
@@ -45,6 +48,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [roles, setRoles] = useState<string[]>([])
   const [hasAccess, setHasAccess] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [offline, setOffline] = useState(false)
   /** Whose screen this is, to tell a new person from the same one coming back. */
   const signedInAs = useRef<string | null>(null)
 
@@ -61,6 +65,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     ])
     const me = (emp.data as Employee | null) ?? null
     setEmployee(me)
+    if (me) { rememberEmployee(uid, me); void offlineWorker(me.ecode) }
     setHasAccess(access.data === true)
     if (me) {
       const { data: roles } = await supabase.from('user_roles').select('role').eq('employee_id', me.id)
@@ -71,6 +76,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let alive = true
+    // No data or Wi-Fi: the person the last online visit kept, nothing asked of the server.
+    const off = navigator.onLine === false ? offlineStart() : null
+    if (off) {
+      signedInAs.current = off.session.user.id
+      setSession(off.session); setEmployee(off.employee); setHasAccess(true); setOffline(true); setLoading(false)
+      return () => { alive = false }
+    }
     supabase.auth.getSession().then(async ({ data }) => {
       if (!alive) return
       signedInAs.current = data.session?.user.id ?? null
@@ -125,7 +137,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [qc])
 
   return (
-    <AuthContext.Provider value={{ session, employee, isSwAdmin, isAdmin: isSwAdmin || roles.includes('acc_admin'), isDesk: roles.includes('travel_desk'), isFinance: roles.includes('travel_finance'), hasAccess, loading, signOut }}>
+    <AuthContext.Provider value={{ session, employee, isSwAdmin, isAdmin: isSwAdmin || roles.includes('acc_admin'), isDesk: roles.includes('travel_desk'), isFinance: roles.includes('travel_finance'), hasAccess, loading, offline, signOut }}>
       {children}
     </AuthContext.Provider>
   )
