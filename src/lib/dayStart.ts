@@ -6,7 +6,7 @@ import type { VisitPhoto } from '@/lib/visits'
   Start my day (te_0104; the user, 3 Nov: home marked at Edappally, the night at Vytilla, the claim from Edappally). One
   press a day before the first visit photo keeps where the phone was; the day's first ride starts there.
 */
-export interface DayStart { day?: string; at: string; lat: number; lng: number; place: string | null; home_m: number | null; /** The home circle in metres, from Settings (te_0159). */ home_limit?: number | null }
+export interface DayStart { day?: string; at: string; lat: number; lng: number; place: string | null; home_m: number | null; /** The home circle in metres, from Settings (te_0159). */ home_limit?: number | null; /** Moved by the engineer (te_0220): where it was. */ was_place?: string | null; moved_how?: string | null }
 /** End my day (te_0109): the same, where and when the day was ended. */
 export type DayEnd = DayStart
 

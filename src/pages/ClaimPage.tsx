@@ -902,6 +902,8 @@ export const OBS = {
   photospeed: { title: 'Too fast between visit photos', level: 'approve', icon: Timer, group: 'photos' },
   nostart:  { title: 'Day not started in the app', level: 'check', icon: Sunrise, group: 'start' },
   startfar: { title: 'Day started away from home', level: 'check', icon: Sunrise, group: 'start' },
+  // Moved by the engineer from ride 1's From (te_0220; the user, 19 Dec).
+  startmoved: { title: 'Start changed by the engineer', level: 'check', icon: Sunrise, group: 'start' },
   startoff: { title: 'First ride not from where the day started', level: 'approve', icon: Sunrise, group: 'start' },
   // Start my day missed and ride 1 from a place far from home and from where the day before ended (te_0216; the user,
   // 17 Dec: "red mark only ... in yellow observation").
@@ -1167,6 +1169,7 @@ export function claimObservations(data: ClaimData): Obs[] {
       if ((fromHome == null || fromHome > lim) && (fromEnd == null || fromEnd > lim) && (fromHome != null || fromEnd != null))
         items.push({ kind: 'startelse', day, to: first.id, detail: [`From ${short(first.from_name)}`, fromHome != null ? `${km(fromHome)} from home` : null, fromEnd != null ? `${km(fromEnd)} from where the day before ended` : null].filter(Boolean).join(' · ') })
     }
+    if (st?.was_place) items.push({ kind: 'startmoved', day, to: first?.id, detail: `Was ${short(st.was_place)} · now ${short(startName(st))}` })
     if (first && data.day_start_from && d.day >= data.day_start_from && !st) items.push({ kind: 'nostart', day, to: first.id, detail: `First ride from ${short(first.from_name)}` })
     if (st && st.home_m != null && st.home_m > homeLimit(st)) {
       const before = data.days.find(x => x.day === new Date(new Date(d.day + 'T00:00:00').getTime() - 86_400_000).toLocaleDateString('en-CA'))

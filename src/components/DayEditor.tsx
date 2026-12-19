@@ -28,6 +28,7 @@ import { Spinner } from '@/components/ui'
 import { supabase, friendlyError } from '@/lib/supabase'
 import { hotelQueries, ticketQueries, type HotelStay, type TicketRoute } from '@/lib/ticket'
 import { useAuth } from '@/contexts/AuthContext'
+import { useHomeChanges } from '@/lib/travel'
 import {
   autoAfterBike, autoOver, DA_KINDS, DA_LOOKS, daKindsFor, isAurum, expenseIcon, expenseKinds, expenseRole, expenseTone, purposeLook, kmWay, autoDa, districtOf, MODES, daFor, hotelLimit, isBreakdown, km, kmCanReach, kmChanged, kmRange, money, monthName, needsBill, newId,
   rpc, endBefore, kmOutFromHome, areaOf, billMatches, billRead, companyOf, dayTotal, distanceKm, lookupPlace, outOfPolicy, rideAmount, roadKm, visitedPlaces, type ClaimData, type ReturnLeg, type Day, type DaKind, type ModeCode, type MoreTicket, type Place, type Ride, shortExtra, roadBand, mapBand, dayExtra, roadWhyPct, setRoadRules, walkFor, stayOf, stayShares, addDay, nightsBetween } from '@/lib/claims'
@@ -417,6 +418,26 @@ export default function DayEditor({ data, initial: raw, chosen = false, ready = 
   const startPlace: Place | null = dayStart ? (startName(dayStart) === 'Home' && home ? home : { name: startName(dayStart), lat: dayStart.lat, lng: dayStart.lng })
     : startPhoto ? { name: (startPhoto.place ?? '').split(',')[0].trim() || 'Visit photo 1', lat: startPhoto.lat, lng: startPhoto.lng } : null
   const firstId = d.rides[0]?.id
+  /*
+    Change start (te_0220; the user, 19 Dec: Start my day pressed only on reaching Vytilla): ride 1's locked From, pressed,
+    moves the day's start to Home, where the last claimed day ended, or a place on the map. One of the 3 a month that
+    home changes use too. Test logins first.
+  */
+  const canMove = !!dayStart && !!d.day && !!c.can_edit && isTestLogin(c.ecode)
+  const [moving, setMoving] = useState(false)
+  const changes = useHomeChanges()
+  const lastEnd = d.day ? endBefore(data, d.day) : null
+  const moveTo = async (p: Place) => {
+    const how = home && distanceKm(home, p) <= 0.05 ? 'home' : lastEnd && distanceKm(lastEnd, p) <= 0.05 ? 'last' : 'map'
+    const left = changes ? changes.limit - changes.used : null
+    const ok = await ask.confirm({ title: `Start from ${p.name.split(',')[0]}?`,
+      body: left != null ? `Uses 1 of your ${changes!.limit} this month (home and start together) · ${left} left` : undefined, yes: 'Change start' })
+    if (!ok) return
+    const { error } = await supabase.rpc('te_change_start', { p_day: d.day, p_how: how, p_lat: p.lat, p_lng: p.lng, p_place: how === 'home' ? null : p.name })
+    if (error) { await ask.alert('Start not changed', friendlyError(error), 'warn'); return }
+    setMoving(false)
+    void qc.invalidateQueries({ queryKey: ['te_home_changes'] }); refresh()
+  }
   /*
     End my day (te_0109; the user, 4 Nov): the day's last ride ends where the day was ended — Home within 3 km of it —
     and that To is not changed here; a ride added after it goes before it.
@@ -1074,7 +1095,7 @@ export default function DayEditor({ data, initial: raw, chosen = false, ready = 
                 const locked = i === 0 && !!startPlace
                 const endLocked = r.id === endRideId
                 const placeBtn = (end: 'from' | 'to', name: string | null) => (
-                  <button type="button" id={`${end}-${r.id}`} disabled={end === 'from' && locked} onClick={() => setPicking({ ride: r.id, end })}
+                  <button type="button" id={`${end}-${r.id}`} disabled={end === 'from' && locked && !canMove} onClick={() => (end === 'from' && locked ? setMoving(true) : setPicking({ ride: r.id, end }))}
                     className={`btn-lift flex h-11 w-full min-w-0 items-center gap-2 rounded-lg border border-ink-200 px-3 text-left text-sm ${name ? 'text-ink-900' : 'text-ink-500'} ${end === 'to' && nudged(r.id, 'to') ? 'ring-2 ring-cyrixRed-500' : ''}`}>
                     <span className="grid w-4 shrink-0 place-items-center">{end === 'from' ? <span className="h-2.5 w-2.5 rounded-full bg-teal-500" /> : <MapPin className="h-4 w-4 text-cyrixRed-600" />}</span>
                     <span className="w-9 shrink-0 text-[11px] font-semibold uppercase tracking-wide text-ink-400">{end === 'from' ? 'From' : 'To'}</span>
@@ -1615,6 +1636,18 @@ export default function DayEditor({ data, initial: raw, chosen = false, ready = 
       {mapRide && <RouteMap days={[d]} focus={mapRide.id}
         onRoad={(id, k, own) => setRide(id, { map_km: k, route_km: own })} rule={rule} title={`${(mapRide.from_name ?? '').split(',')[0]} → ${(mapRide.to_name ?? '').split(',')[0]}`} onClose={() => setMapRide(null)}
         shots={routeShotsOn(c.ecode) ? data.routes ?? [] : undefined} ecode={c.ecode} band={shotBand(data.policy)} claimId={c.id} onShots={refresh} />}
+      {moving && (
+        <PlacePicker
+          title="Where did you start?"
+          start={startPlace}
+          quick={[
+            ...(home ? [{ ...home, name: 'Home', label: 'Home', home: true }] : []),
+            ...(lastEnd ? [{ name: lastEnd.place ?? 'Where you last ended', lat: lastEnd.lat, lng: lastEnd.lng, label: `Where you last ended · ${shortDay(lastEnd.day ?? '')}` }] : []),
+          ]}
+          onPick={p => void moveTo(p)}
+          onClose={() => setMoving(false)}
+        />
+      )}
       {picking && ride && (
         <PlacePicker
           title={picking.end === 'from' ? 'From' : 'To'}
